@@ -12,7 +12,7 @@ You need Docker with Compose, a Byte City Test Runner, and an OpenAI API key.
 
 ```bash
 git clone https://github.com/naeemsadik/MoneyTrail.git && cd MoneyTrail
-cp .env.example .env        # fill in the keys, two long random secrets, and the logins you want
+cp .env.example .env        # fill in the keys and the logins you want; the database makes its own password
 docker compose up -d --build
 ```
 
@@ -28,7 +28,7 @@ your backend's address and start a problem.
 | Read the bank documents again | `docker compose exec api python -m scripts.compile_library --again` |
 
 On the server, Coolify runs the same `docker-compose.yml` without the local override file. Its domain points to the
-`web` service on port 80. To stop or restart the backend there: open the resource in Coolify and use **Stop** or
+`web` service on port 80. [docs/DEPLOY.md](docs/DEPLOY.md) has every step. To stop or restart the backend there: open the resource in Coolify and use **Stop** or
 **Restart**, or run `docker restart <name of the api container>` on the server.
 
 **Logins.** The admin and the first officers of BCB and NEON are made from `.env`. Every other officer signs up and waits

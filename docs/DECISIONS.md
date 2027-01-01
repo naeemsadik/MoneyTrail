@@ -41,3 +41,5 @@ Short notes on choices that were not in the plan, in the order we made them.
   that the report arrived, and nothing else. The owner gets the full answer in their own case.
 - **The last city minutes belong to closing.** No new judgement starts then, because every case
   has to be closed before the run ends.
+- **The stack makes its own database password and privacy secret** on the first start (`database/start.sh`) and keeps them
+  in a volume that only `db` and `api` can open. Nobody has to invent, copy or paste them, so nobody can lose or leak them.

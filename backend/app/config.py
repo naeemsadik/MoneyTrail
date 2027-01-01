@@ -2,6 +2,7 @@
 import json
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,9 @@ def _connections() -> tuple[Connection, ...]:
 
 
 def _required(name: str) -> str:
-    value = os.getenv(name, "")
+    """A setting we cannot start without: from the environment, or from the file that NAME_FILE points to."""
+    file = Path(os.getenv(f"{name}_FILE") or "none")
+    value = os.getenv(name) or (file.read_text().strip() if file.is_file() else "")
     if not value:
         raise RuntimeError(f"{name} is not set")
     return value
