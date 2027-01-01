@@ -7,6 +7,7 @@ timers   city-time deadlines -> dirty cases
 inbox    what the push missed
 """
 import asyncio
+import contextlib
 import logging
 import time
 from datetime import timedelta
@@ -34,7 +35,8 @@ class Engine:
         self.library = Library()
         self.graphs = Graphs(self.runs, self.library)
         self.outbox = Outbox(self._wake, results.apply)
-        self._news = asyncio.Event()
+        # One flag for each loop. With a shared one, a loop could clear a signal another had not seen.
+        self._news = {name: asyncio.Event() for name in ("events", "cases", "outbox")}
         self._busy: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         self._closing = False
@@ -86,7 +88,8 @@ class Engine:
         task.add_done_callback(self._tasks.discard)
 
     def _wake(self) -> None:
-        self._news.set()
+        for flag in self._news.values():
+            flag.set()
 
     async def _loop(self, name: str, step: Callable[[], Awaitable[None]], pause: float) -> None:
         """Run the step whenever there is news, and at least every `pause` seconds. Never die."""
@@ -98,15 +101,14 @@ class Engine:
                 await asyncio.sleep(1)
                 if not isinstance(error, (CityError, CityUncertain)):
                     await failure("engine", type(error).__name__, f"{name}: {error}")
-            if name in ("events", "cases", "outbox"):
-                try:
-                    await asyncio.wait_for(self._news.wait(), pause)
-                    await asyncio.sleep(0.05)
-                    self._news.clear()
-                except TimeoutError:
-                    pass
-            else:
+            news = self._news.get(name)
+            if news is None:
                 await asyncio.sleep(pause)
+                continue
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(news.wait(), pause)
+            news.clear()       # before the step, so a signal during the step counts for the next round
+            await asyncio.sleep(0.03)
 
     def event_stored(self, run_uid: str, replaced: list[str]) -> None:
         for old in replaced:
@@ -175,7 +177,7 @@ class Engine:
             " AND r.status = 'RUNNING'")
         for case in dirty:
             run = await self.runs.get(case["run_uid"])
-            if run and run.active:
+            if run and run.active and run.minutes_left() > 0:
                 self._spawn(f"case:{case['case_uid']}", self._tick(run, case["case_uid"]))
 
     async def _tick(self, run: Run, case_uid: str) -> None:

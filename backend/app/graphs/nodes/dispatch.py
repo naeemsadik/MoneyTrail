@@ -204,7 +204,7 @@ async def _watch(conn: AsyncConnection, ctx: Context, state: Tick, accounts: lis
         before = tried(state, "WATCH_ACCOUNT", account_id)
         refused = any(a["error"] == "BANK_NOT_CONNECTED" for a in before)
         still_on = account_id in ends and ends[account_id] > run.now() + minutes(RENEW_BEFORE)
-        if refused or still_on or is_open(state, "WATCH_ACCOUNT", account_id):
+        if refused or still_on or run.minutes_left() < RENEW_BEFORE or is_open(state, "WATCH_ACCOUNT", account_id):
             continue
         planned += await _record(
             conn, run, state, "WATCH_ACCOUNT", account_id, f"watch:{len(before) + 1}",
