@@ -113,7 +113,8 @@ async def _verdict_step(conn: AsyncConnection, run, case: dict, state: Tick) -> 
     used = [n for n in used if n in offered]
     same = _view(case["verdict"]) == _view(verdict)
     title = "We looked again, and our view is the same" if same else VERDICTS[label]
-    await step(conn, run.uid, case["case_uid"], run.now(), "VERDICT", title, result=label, evidence=evidence,
+    await step(conn, run.uid, case["case_uid"], run.now(), "VERDICT", title, evidence=evidence,
+               result=(verdict.get("kind") or label).replace("_", " "),
                unknowns=verdict["unknowns"],
                detail={"private": {k: verdict.get(k) for k in (
                    "reasons", "accounts", "contradictions", "strongest_case_for_innocence",

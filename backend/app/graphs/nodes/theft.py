@@ -173,7 +173,7 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
     for _ in range(2):
         try:
             found = await ask(About("assess", run.uid, state["case_uid"]), Assessment, ASSESS + problem, facts,
-                              strong=True, seconds=25)
+                              strong=True, seconds=25, effort="low")
         except LLMDown as down:
             kept = case["verdict"] or NO_VERDICT | {"unknowns": [f"The model did not answer ({down})"]}
             note = {"type": "LLM_DOWN", "title": "The assessment failed", "result": str(down),

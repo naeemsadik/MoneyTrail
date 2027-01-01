@@ -112,7 +112,7 @@ export function Notices() {
   )
 }
 
-type Doc = { id: string; issuer: string; title: string; issued: string; effective: string; replaces: string | null; format: string; text: string; rules: { purpose: string; situation: string; effect: string; requires: string[]; requires_any: string[]; quote: string }[] }
+type Doc = { has_force: boolean; id: string; issuer: string; title: string; issued: string; effective: string; replaces: string | null; format: string; text: string; rules: { purpose: string; situation: string; effect: string; requires: string[]; requires_any: string[]; quote: string }[] }
 
 export function Documents() {
   const { data, error } = usePoll<{ documents: Doc[] }>('/bank/documents', 60000)
@@ -126,10 +126,11 @@ export function Documents() {
         <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
           <Card><ul className="max-h-[75vh] divide-y divide-line overflow-y-auto text-sm">{data.documents.map((d) => (
             <li key={d.id}><button onClick={() => setOpen(d.id)} className={`w-full px-4 py-2.5 text-left hover:bg-paper ${d.id === doc?.id ? 'bg-paper' : ''}`}>
-              <span className="font-medium">{d.title}</span>{!!d.rules.length && <> <Badge tone="brand">Freeze rule</Badge></>}<br /><span className="text-xs text-soft">{d.id}, {d.issuer}, from {d.effective}</span></button></li>))}
+              <span className="font-medium">{d.title}</span>{!!d.rules.length && <> <Badge tone="brand">Freeze rule</Badge></>}{!d.has_force && <> <Badge tone="lost">No force</Badge></>}<br /><span className="text-xs text-soft">{d.id}, {d.issuer}, from {d.effective}</span></button></li>))}
           </ul></Card>
           {doc && (
             <Card title={doc.title} side={<span className="text-xs text-soft">{doc.format}{doc.replaces && `, replaces ${doc.replaces}`}</span>}>
+              {!doc.has_force && <p className="border-b border-line p-4 text-sm">Only the five banks and the City Banking Office can make rules. We never act on this document.</p>}
               {!!doc.rules.length && (
                 <div className="space-y-2 border-b border-line p-4 text-sm">{doc.rules.map((r, i) => (
                   <div key={i}><b className="font-semibold">{r.purpose}</b>: {r.situation} <span className="text-soft">{r.effect !== 'UNKNOWN' && `${r.effect.toLowerCase()}. `}Needs {[...r.requires, r.requires_any.join(' or ')].filter(Boolean).join(', ').replaceAll('_', ' ').toLowerCase() || 'nothing more'}.</span></div>))}

@@ -170,10 +170,11 @@ async def _release(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int
 
 
 async def _escalate(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int]:
-    """Approval takes eight city minutes, so it is asked for while other proof is still on its way."""
+    """Approval takes eight city minutes, so it is asked for while other proof is still on its way, and on
+    signs alone. It freezes nothing by itself."""
     target, before = d["account_id"], tried(state, "ESCALATE", d["account_id"])
     body = {"type": "ESCALATE", "account_id": target, "amount": d["amount"], "evidence": d["evidence"]}
-    if d["certainty"] != Certainty.SURE or not d["evidence"] or is_open(state, "ESCALATE", target) or any(
+    if d["certainty"] not in (Certainty.SURE, Certainty.SIGNS) or not d["evidence"] or is_open(state, "ESCALATE", target) or any(
             a["status"] == "REFUSED" and _same_request(a["body"], body) for a in before):
         return []
     return await _record(conn, run, state, "ESCALATE", target, f"approval:{len(before) + 1}", body,

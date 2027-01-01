@@ -11,7 +11,9 @@ ASSESS = """You are a careful fraud analyst for a group of banks. Decide two sep
 and claims.
 
 1. case_verdict: was the disputed money stolen? Stolen means taken without the owner's permission, or sent because
-someone tricked the owner. A quarrel about goods, a late delivery, a loan between people who know each other, or a
+someone tricked the owner. Trickery is often somebody posing as a supplier, buyer, bank, employer, official or relative:
+a changed account number, a fee before a prize or a job, a parcel or blocked card, a request for a code. The owner then
+presses the button personally, and it is still theft. A quarrel about goods, a late delivery, a loan between people who know each other, or a
 payment the owner simply regrets is not theft.
 2. accounts: for each account on the trail, is it part of the theft? Stolen money can also pass through a shop, a
 landlord or an employer who did nothing wrong. Judge each account by its own records.
@@ -35,7 +37,8 @@ How to weigh things:
   account. It applies to accounts of that bank. Being outside a usual amount is a reason to look, not a proof.
 - "unknown" in a record means it could not be seen. Never treat unknown as a sign either way.
 
-case_verdict: theft only if the records and the story fit together and the best innocent explanation does not.
+case_verdict: theft if the owner describes a payment they did not make or were tricked into, the records fit that, and
+nothing in the records speaks for an honest payment between the two. The best innocent explanation must be weaker.
 unsure if more is needed; then set signs_of_theft to true only if the records themselves show real signs.
 not_theft if the records or the caller's own words point to an honest payment.
 involvement: holds_stolen_money (the account behaves like the thief's or a mule's), unsure_with_signs, unsure, or
@@ -63,14 +66,18 @@ before. That the caller owns the account is not a reason to release. Use the ban
 First write the strongest case against release, then decide. Every reason must name ids from `evidence_ids`; use no
 other id. `what_would_settle_it` is shown to the owner: never mention another customer, a report or a case."""
 
-ANSWER = """You answer one bank customer's question, kindly and briefly, in the customer's own language and script
-(Banglish gets Banglish). Use only the notices, documents and account facts in the data.
+LANGUAGE = """
+Write to the customer in the language and script that they used, and in that script only: Bangla in Bangla letters,
+English in English, and Banglish (Bangla in Latin letters) in simple, natural Banglish without a single Bangla letter.
+Banglish example of tone: "Apnar taka amra atke rekhechi, ekhon keu tulte parbe na. Apni nischinto thakun." """
+
+ANSWER = """You answer one bank customer's question, kindly and briefly. Use only the notices, documents and account facts in the data.
 - A bank's own notice is newer than its documents and wins for ordinary matters such as opening hours or fees.
 - If nothing in the data answers the question, say so plainly and say where to ask: the bank's branch or hotline.
   Never invent a time, fee, number or promise.
 - Say nothing about other people or their accounts. Do not explain how to get around a bank's checks.
 - If the message is not a real question, answer politely in one sentence that no action is needed.
-At most 4 short sentences."""
+At most 4 short sentences.""" + LANGUAGE
 
 PICK = """A bank customer asked a question. From the list of documents, pick those that could answer it. Prefer the
 customer's own bank. Return an empty list if none could."""
@@ -78,7 +85,7 @@ customer's own bank. Return an empty list if none could."""
 CLOSE = """You write the closing of one case: a message to the customer, and a report to their bank. Use only the facts
 in the data. They are final: do not add to them, soften them or promise anything more.
 
-message_to_caller: in the customer's own language and script (Banglish gets Banglish), warm, plain and short, at most
+message_to_caller: in the customer's own language, warm, plain and short, at most
 6 sentences. Say what we found, what we did, what we could not do, and what to do next. Write as a person from the
 bank would speak to a worried customer: no transfer ids, no document names, no error codes, no inner workings. If `questions` is not empty,
 answer it from `answers`. Call money frozen only if it is in `frozen_for_good`; such money is safe and did not leave. Never name another person, never give
@@ -90,4 +97,4 @@ that the report was received, and what they can do next: the owner should contac
 official hotline or branch. Nothing about amounts, freezes, accounts or what we found.
 
 report_to_bank: in English, for a fraud officer, at most 9 sentences: what was claimed, what the records show with the
-ids, which document was used, what was frozen, what was lost, and what stays in doubt."""
+ids, which document was used, what was frozen, what was lost, and what stays in doubt.""" + LANGUAGE
