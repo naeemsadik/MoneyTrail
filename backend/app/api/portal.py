@@ -6,7 +6,9 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from app.api.auth import officer
+from app.city.clock import DHAKA
 from app.core.ids import BANK_NAMES, may_make_rules
+from app.library.store import count
 from app.store import bank_view, db
 
 router = APIRouter(prefix="/api/bank")
@@ -140,8 +142,9 @@ async def documents(request: Request, user: dict = Depends(officer)) -> dict:
     """The bank's own documents and the city-wide ones, read only, with the rules we took from them."""
     library = request.app.state.engine.library
     shown = [d for d in library.docs.values() if d["issuer"] == user["bank"] or d["issuer"] not in BANK_NAMES]
+    in_use = count(library.docs, datetime.now(DHAKA).date())
     return {"documents": [
         {k: d[k] for k in ("id", "issuer", "title", "issued", "effective", "replaces", "format", "text")}
-        | {"has_force": may_make_rules(d["issuer"])}
+        | {"has_force": may_make_rules(d["issuer"]), "in_use": d["id"] in in_use}
         | {"rules": [{k: r[k] for k in ("purpose", "situation", "effect", "requires", "requires_any", "quote")} for r in d["rules"]]}
         for d in sorted(shown, key=lambda d: (d["issuer"] != user["bank"], d["title"]))]}

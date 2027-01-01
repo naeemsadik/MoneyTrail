@@ -21,8 +21,8 @@ const SIGNALS: Record<string, string> = {
 
 const show = (value: unknown): string =>
   value !== null && typeof value === 'object'
-    ? Object.entries(value).filter(([, v]) => !Array.isArray(v) || v.length).map(([k, v]) => `${k.replaceAll('_', ' ')} ${Array.isArray(v) ? v.join(', ') : typeof v === 'number' ? v.toLocaleString('en-IN') : v}`).join(', ')
-    : typeof value === 'number' ? value.toLocaleString('en-IN') : String(value)
+    ? Object.entries(value).filter(([, v]) => !Array.isArray(v) || v.length).map(([k, v]) => `${k.replaceAll('_', ' ')} ${Array.isArray(v) ? v.join(', ') : typeof v === 'number' ? v.toLocaleString('en-US') : v}`).join(', ')
+    : typeof value === 'number' ? value.toLocaleString('en-US') : String(value)
 
 function Ids({ ids }: { ids: string[] }) {
   return <>{ids.map((id) => <code key={id} className="mr-1 inline-block rounded bg-ink/6 px-1 text-xs">{id}</code>)}</>
@@ -112,6 +112,7 @@ export function Timeline({ found, reload }: { found: CaseDetail; reload: () => v
   const toggle = (id: number) => setOpen((old) => { const next = new Set(old); next.has(id) ? next.delete(id) : next.add(id); return next })
   return (
     <ol className="divide-y divide-line">
+      {found.steps.some((s) => !s.mine && s.bank) && <li className="px-4 py-2 text-xs text-soft">Steps marked “at” another bank are shown without their reasons. Only that bank sees them.</li>}
       {found.steps.map((step) => {
         const [name, tone] = NAMES[step.type] ?? [step.type, 'plain' as Tone]
         const details = hasDetails(step), isOpen = open.has(step.id)
@@ -122,11 +123,11 @@ export function Timeline({ found, reload }: { found: CaseDetail; reload: () => v
             <span><Badge tone={step.result?.startsWith('refused') ? 'lost' : tone}>{name}</Badge></span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <p className="font-medium">{step.title}{step.result && <span className="font-normal text-soft"> · {step.result}</span>}</p>
+                <p className="font-medium">{step.title}{step.result && <span className="font-normal text-soft"> · {step.result}</span>}
+                  {!step.mine && step.bank && <span className="font-normal text-soft"> · at {step.bank}</span>}</p>
                 {details && <button onClick={() => toggle(step.id)} aria-expanded={isOpen} className="text-xs font-semibold text-brand hover:underline">{isOpen ? 'Hide reasons' : 'Show reasons'}</button>}
               </div>
               {step.reason && <p className="text-soft">{step.reason}</p>}
-              {!step.mine && step.bank && <p className="text-soft">Handled at another bank. Its reasons are shown to that bank.</p>}
               {step.corrections_used?.map((n) => <p key={n} className="mt-1 text-brand">Used officer correction #{n} from an earlier, similar case.</p>)}
               {isOpen && <Details step={step} />}
               {corrections.map((c) => <p key={c.id} className="mt-1.5 rounded bg-gold/10 px-2 py-1">Correction #{c.id} by {c.author}: {c.text}</p>)}

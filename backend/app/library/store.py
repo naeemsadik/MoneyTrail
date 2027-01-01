@@ -40,6 +40,13 @@ class RunLibrary:
         return {i: self.docs[i] for i in self.counting}
 
 
+def count(docs: dict[str, dict], today: date, withdrawn: set[str] = frozenset()) -> set[str]:
+    """The documents that we may act on: in force, and from somebody who can make rules."""
+    listed = [RuleDoc(doc_id=d["id"], replaces=d["replaces"],
+                      effective=date.fromisoformat(d["effective"][:10]) if d["effective"] else None) for d in docs.values()]
+    return {i for i in core.in_force(listed, today, withdrawn) if may_make_rules(docs[i]["issuer"])}
+
+
 class Library:
     """Loaded from rules.json, so it works even if the city cannot be reached."""
 
@@ -88,10 +95,7 @@ class Library:
             if change["doc"]:
                 docs[change["doc_id"]] = change["doc"]
                 rules = [r for r in rules if r.doc_id != change["doc_id"]] + [Rule(**r) for r in change["rules"] or []]
-        listed = [RuleDoc(doc_id=d["id"], replaces=d["replaces"],
-                          effective=date.fromisoformat(d["effective"][:10]) if d["effective"] else None)
-                  for d in docs.values()]
-        counting = {i for i in core.in_force(listed, run.now().date(), withdrawn) if may_make_rules(docs[i]["issuer"])}
+        counting = count(docs, run.now().date(), withdrawn)
         return RunLibrary(docs, core.without_overridden(rules, docs, counting), counting)
 
     async def change_rule(self, run: Run, event: dict) -> None:

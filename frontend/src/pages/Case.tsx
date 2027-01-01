@@ -64,7 +64,7 @@ export function Case() {
               <ul className="divide-y divide-line text-sm">{c.links.map((l, i) => (
                 <li key={i} className="px-4 py-2.5">
                   {l.case_uid ? <Link to={`/cases/${encodeURIComponent(l.case_uid)}`} className="font-semibold text-brand hover:underline">{l.kind === 'UNFREEZE' ? 'Unfreeze request' : 'Case'} {l.city_case_id}</Link> : <span>A case at {l.customer_bank}</span>}
-                  <p className="text-soft">Money from both reached {l.account_id}.</p>
+                  <p className="text-soft">{l.account_id ? `Money from both reached ${l.account_id}.` : 'Both are about the same theft or freeze.'}</p>
                 </li>))}
               </ul>
             </Card>

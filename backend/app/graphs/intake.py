@@ -20,6 +20,7 @@ from app.graphs.same_theft import owners_case
 from app.llm.client import About, LLMDown, ask
 from app.llm.prompts import ANSWER, PICK, UNDERSTAND
 from app.llm.schemas import Pick, Reply, Understanding
+from app.llm.script import WRITE_IN, one_script
 from app.runtime import results
 from app.store import db
 from app.store.records import step
@@ -167,7 +168,7 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
                             " ORDER BY updated_at DESC", bank)
     about, question = About("answer", ctx.run.uid, message_id=message_id), claim["question"]
     data = {
-        "customers_bank": bank, "message": text, "question": question, "now_in_the_city": ctx.run.now().isoformat(),
+        "write_to_the_customer_in": WRITE_IN[claim["language"]], "customers_bank": bank, "message": text, "question": question, "now_in_the_city": ctx.run.now().isoformat(),
         "notices": [{"id": f"notice-{n['id']}", **{k: n[k] for k in ("title", "body")}, "changed": str(n["updated_at"])}
                     for n in notices],
         "customers_own_accounts": [
@@ -177,7 +178,7 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
     try:
         if question:
             data["documents"] = await _documents_for(ctx, bank, question, about)
-        return (await ask(about, Reply, ANSWER, data)).answer
+        return one_script((await ask(about, Reply, ANSWER, data)).answer, claim["language"])
     except LLMDown:
         return {"bangla": "আপনার বার্তা পেয়েছি। এই মুহূর্তে উত্তর দিতে পারছি না, অনুগ্রহ করে শাখায় যোগাযোগ করুন।",
                 "banglish": "Apnar message peyechi. Ei muhurte uttor dite parchi na, doya kore branch e jogajog korun."}.get(

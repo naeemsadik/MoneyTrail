@@ -122,7 +122,7 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
     except LLMDown as down:
         note = {"type": "LLM_DOWN", "title": "The assessment failed", "result": str(down),
                 "reason": "Without a judgement we do not release anything. We try again shortly."}
-        return Tick(verdict=case["verdict"] or NO_VERDICT, facts_hash="", notes=state["notes"] + [note])
+        return Tick(verdict=case["verdict"] or NO_VERDICT, facts_hash="", notes=state["notes"] + ([] if case["summary"].get("model_down") else [note]))
     verdict = found.model_dump()
     verdict["reasons"], unknown = fx.clean_reasons(verdict["reasons"], set(facts["evidence_ids"]))
     if unknown and not verdict["reasons"]:

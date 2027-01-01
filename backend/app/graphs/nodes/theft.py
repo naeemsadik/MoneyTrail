@@ -218,7 +218,7 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
             kept = case["verdict"] or NO_VERDICT | {"unknowns": [f"The model did not answer ({down})"]}
             note = {"type": "LLM_DOWN", "title": "The assessment failed", "result": str(down),
                     "reason": "Without a judgement nothing new is frozen. We try again shortly."}
-            return Tick(verdict=kept, facts_hash="", extra=[], notes=state["notes"] + [note])
+            return Tick(verdict=kept, facts_hash="", extra=[], notes=state["notes"] + ([] if case["summary"].get("model_down") else [note]))
         verdict, unknown = _checked(found.model_dump(), allowed, set(state["trace"]["accounts"]))
         if not unknown:
             break

@@ -127,6 +127,8 @@ async def finish_run(runs: Runs, run_uid: str, city_at, why: str) -> None:
         for case in left:
             if city_at:
                 await step(conn, run_uid, case["case_uid"], city_at, "RUN_ENDED", "Not closed in time", reason=why)
+        await conn.execute("UPDATE failures SET settled = 'The run ended before it was solved' WHERE run_uid = %s AND settled IS NULL",
+                           (run_uid,))
         await conn.execute("DELETE FROM timers WHERE run_uid = %s", (run_uid,))
         await conn.execute("UPDATE outbox SET status = 'FAILED', error = 'RUN_ENDED'"
                            " WHERE run_uid = %s AND status IN ('PLANNED', 'SENDING', 'UNCERTAIN', 'SENT')", (run_uid,))

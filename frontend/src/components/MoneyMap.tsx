@@ -2,7 +2,7 @@
 import type { MapEdge, MapNode } from '../types'
 import { clock, taka } from '../ui'
 
-const WIDE = 176, HIGH = 66, GAP_X = 128, GAP_Y = 30, TOP = 34
+const WIDE = 176, HIGH = 66, GAP_X = 128, GAP_Y = 44, TOP = 34
 
 type Place = { node: MapNode; x: number; y: number; column: number }
 
@@ -53,16 +53,28 @@ export function MoneyMap({ nodes, edges }: { nodes: MapNode[]; edges: MapEdge[] 
         {columns.map((name, i) => <text key={name} x={i * (WIDE + GAP_X)} y={16} fill="var(--color-soft)" fontWeight={600}>{name}</text>)}
         {joined(edges).map((edge) => {
           const a = places.get(edge.from)!, b = places.get(edge.to)!
+          const words = edge.amount.toLocaleString('en-US')
+          const about = `${taka(edge.amount)} at ${clock(edge.at)}${edge.count > 1 ? `, ${edge.count} payments` : ''}`
+          if (a.column === b.column && Math.abs(a.y - b.y) === HIGH + GAP_Y) {
+            // Neighbours in one bank: a short straight arrow between the two boxes.
+            const down = b.y > a.y, x = a.x + 28
+            return (
+              <g key={edge.ref}>
+                <title>{about}</title>
+                <path d={`M${x} ${down ? a.y + HIGH : a.y} V${down ? b.y - 1 : b.y + HIGH + 1}`} stroke="#9fb0bb" strokeWidth={1.6} markerEnd="url(#tip)" />
+                <text x={x + 10} y={(a.y + b.y + HIGH) / 2 + 4} fontWeight={650} fill="var(--color-ink)">{words} <tspan fontSize={10.5} fontWeight={400} fill="var(--color-soft)">{clock(edge.at)}</tspan></text>
+              </g>
+            )
+          }
           const forward = b.column > a.column
           const x1 = a.x + WIDE, y1 = a.y + HIGH / 2 + (forward ? 0 : 8)
           const x2 = forward ? b.x : b.x + WIDE, y2 = b.y + HIGH / 2 - (forward ? 0 : 8)
           const bend = forward ? GAP_X / 2 : 46
           const c1 = x1 + bend, c2 = forward ? x2 - bend : Math.max(x1, x2) + bend
           const middleX = (x1 + 3 * c1 + 3 * c2 + x2) / 8, middleY = (y1 + y2) / 2
-          const words = `${edge.amount.toLocaleString('en-IN')}`
           return (
             <g key={edge.ref}>
-              <title>{`${taka(edge.amount)} at ${clock(edge.at)}${edge.count > 1 ? `, ${edge.count} payments` : ''}`}</title>
+              <title>{about}</title>
               <path d={`M${x1} ${y1} C${c1} ${y1} ${c2} ${y2} ${x2} ${y2}`} fill="none" stroke="#9fb0bb" strokeWidth={1.6} markerEnd="url(#tip)" />
               <rect x={middleX - words.length * 3.6 - 5} y={middleY - 17} width={words.length * 7.2 + 10} height={31} rx={4} fill="#fff" opacity={0.94} />
               <text x={middleX} y={middleY - 4} textAnchor="middle" fontWeight={650} fill="var(--color-ink)">{words}</text>

@@ -3,6 +3,7 @@ from langgraph.runtime import Runtime
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
+from app.city.clock import minutes
 from app.core.ids import bank_of
 from app.core.rules import documents_of
 from app.graphs.context import Context
@@ -53,8 +54,9 @@ async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
     """What the next tick and the portal need to know. One transaction."""
     run, case, amounts = runtime.context.run, state["case"], dict(state["closing"])
     texts = amounts.pop("texts", None)
+    down = state["facts_hash"] == "" and bool(state["disputed"] or case["kind"] == "UNFREEZE") and run.can_think()
     summary = {"amounts": amounts, "decided": _decided(state), "claims_hash": state.get("claims_hash"),
-               "searched": state.get("searched")}
+               "searched": state.get("searched"), "model_down": down}
     if texts:
         summary["closing_texts"] = texts
     refs = [t["ref"] for t in state["disputed"]]
@@ -72,10 +74,10 @@ async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
             await conn.execute("INSERT INTO case_banks VALUES (%s, %s) ON CONFLICT DO NOTHING", (case["case_uid"], bank))
         await _remember_accounts(conn, run, state)
         await _links(conn, run, case, state)
-        if state["facts_hash"] == "" and state["disputed"] and run.minutes_left() > 1:
+        if down:
             await conn.execute("INSERT INTO timers (case_uid, run_uid, purpose, due_at) VALUES (%s, %s, 'assess again', %s)"
                                " ON CONFLICT (case_uid, purpose) DO UPDATE SET due_at = excluded.due_at",
-                               (case["case_uid"], run.uid, run.now()))
+                               (case["case_uid"], run.uid, run.now() + minutes(1)))
         if state["assessed"] and case["kind"] == "UNFREEZE":
             # The theft case that holds the freeze must hear what the owner said.
             await conn.execute("UPDATE cases SET dirty = true WHERE run_uid = %s AND kind = 'THEFT' AND status <> 'CLOSED'"

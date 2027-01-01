@@ -1,4 +1,5 @@
 // The smaller pages of the bank portal: freezes, answered messages, notices, documents, corrections.
+import { DocumentText } from '../components/DocumentText'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, usePoll, type ApiError } from '../api'
@@ -112,31 +113,33 @@ export function Notices() {
   )
 }
 
-type Doc = { has_force: boolean; id: string; issuer: string; title: string; issued: string; effective: string; replaces: string | null; format: string; text: string; rules: { purpose: string; situation: string; effect: string; requires: string[]; requires_any: string[]; quote: string }[] }
+type Doc = { has_force: boolean; in_use: boolean; id: string; issuer: string; title: string; issued: string; effective: string; replaces: string | null; format: string; text: string; rules: { purpose: string; situation: string; effect: string; requires: string[]; requires_any: string[]; quote: string }[] }
 
 export function Documents() {
   const { data, error } = usePoll<{ documents: Doc[] }>('/bank/documents', 60000)
   const [open, setOpen] = useState<string | null>(null)
-  const doc = data?.documents.find((d) => d.id === open) ?? data?.documents[0]
+  const listed = [...(data?.documents ?? [])].sort((a, b) => Number(b.in_use && !!b.rules.length) - Number(a.in_use && !!a.rules.length))   // those we act on come first
+  const doc = listed.find((d) => d.id === open) ?? listed[0]
   return (
     <>
       <PageTitle title="Bank documents"><p className="text-sm text-soft">Read only. The city provides these, and only they can allow a freeze.</p></PageTitle>
       <Problem error={error} />
       {!data ? <Card><Loading /></Card> : !data.documents.length ? <Card><Empty>The library has not been prepared yet.</Empty></Card> : (
         <div className="grid items-start gap-4 lg:grid-cols-[320px_1fr]">
-          <Card><ul className="max-h-[75vh] divide-y divide-line overflow-y-auto text-sm">{data.documents.map((d) => (
+          <Card><ul className="max-h-[75vh] divide-y divide-line overflow-y-auto text-sm">{listed.map((d) => (
             <li key={d.id}><button onClick={() => setOpen(d.id)} className={`w-full px-4 py-2.5 text-left hover:bg-paper ${d.id === doc?.id ? 'bg-paper' : ''}`}>
-              <span className="font-medium">{d.title}</span>{!!d.rules.length && <> <Badge tone="brand">Freeze rule</Badge></>}{!d.has_force && <> <Badge tone="lost">No force</Badge></>}<br /><span className="text-xs text-soft">{d.id}, {d.issuer}, from {d.effective}</span></button></li>))}
+              <span className="font-medium">{d.title}</span>{d.in_use && !!d.rules.length && <> <Badge tone="brand">Freeze rule</Badge></>}{!d.has_force ? <> <Badge tone="lost">No force</Badge></> : !d.in_use && <> <Badge tone="plain">Not in use</Badge></>}<br /><span className="text-xs text-soft">{d.id}, {d.issuer}, from {d.effective}</span></button></li>))}
           </ul></Card>
           {doc && (
             <Card title={doc.title} side={<span className="text-xs text-soft">{doc.format}{doc.replaces && `, replaces ${doc.replaces}`}</span>}>
               {!doc.has_force && <p className="border-b border-line p-4 text-sm">Only the five banks and the City Banking Office can make rules. We never act on this document.</p>}
+              {doc.has_force && !doc.in_use && <p className="border-b border-line p-4 text-sm">A newer document has replaced this one, or it is not in force yet. We do not act on it.</p>}
               {!!doc.rules.length && (
                 <div className="space-y-2 border-b border-line p-4 text-sm">{doc.rules.map((r, i) => (
                   <div key={i}><b className="font-semibold">{r.purpose}</b>: {r.situation} <span className="text-soft">{r.effect !== 'UNKNOWN' && `${r.effect.toLowerCase()}. `}Needs {[...r.requires, r.requires_any.join(' or ')].filter(Boolean).join(', ').replaceAll('_', ' ').toLowerCase() || 'nothing more'}.</span></div>))}
                 </div>
               )}
-              <pre className="max-h-[65vh] overflow-auto p-4 font-sans text-sm leading-relaxed whitespace-pre-wrap">{doc.text}</pre>
+              <div className="max-h-[65vh] overflow-auto p-4"><DocumentText text={doc.text} /></div>
             </Card>
           )}
         </div>

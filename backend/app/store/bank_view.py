@@ -84,7 +84,9 @@ def _sentence(case: dict, v: Viewer) -> str:
         return f"The owner of {v.account(case['subject_account'])} asks for frozen money back. {end}"
     if not a.get("stolen"):
         return "A customer reports lost money. We do not know yet which payment it was."
-    said = {"theft": "stolen", "not_theft": "disputed, but not stolen"}.get(verdict.get("case_verdict"), "disputed")
+    if verdict.get("case_verdict") == "not_theft" and not a["frozen"]:
+        return f"{a['stolen']:,} Tk was disputed. We found no theft, so nobody's money is frozen."
+    said = "stolen" if verdict.get("case_verdict") == "theft" else "disputed"
     parts = [f"{a['frozen']:,} Tk is frozen for good" if a["frozen"] else "", f"{a['temporary']:,} Tk is frozen for now" if a["temporary"] else "",
              f"{a['returned']:,} Tk came back" if a["returned"] else "", f"{a['lost']:,} Tk was taken as cash" if a["lost"] else "",
              f"{a['unseen']:,} Tk went where we cannot see" if a["unseen"] else "", f"{a['moving']:,} Tk can still move" if a["moving"] else ""]

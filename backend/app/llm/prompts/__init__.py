@@ -67,9 +67,15 @@ First write the strongest case against release, then decide. Every reason must n
 other id. `what_would_settle_it` is shown to the owner: never mention another customer, a report or a case."""
 
 LANGUAGE = """
-Write to the customer in the language and script that they used, and in that script only: Bangla in Bangla letters,
+Write to the customer in the language that `write_to_the_customer_in` names, and in its script only: Bangla in Bangla letters,
 English in English, and Banglish (Bangla in Latin letters) in simple, natural Banglish without a single Bangla letter.
-Banglish example of tone: "Apnar taka amra atke rekhechi, ekhon keu tulte parbe na. Apni nischinto thakun." """
+Short everyday sentences, no word-by-word translation from English. Banglish examples of tone:
+"Apnar 20,000 taka amra khuje peyechi ebong atke rekhechi. Ekhon keu oi taka tulte parbe na. Ferot pawar jonno apnar
+bank apnar sathe jogajog korbe."
+"Apnar 40,000 takar moddhe 25,000 taka amra atkate perechi. Baki 15,000 taka age-i tule neoya hoyeche, tai seta amra
+bachate pari ni. Ei jonno amra dukkhito. Kalke thanay giye ekta GD korun."
+"Apnar onurodh amra dekhechi. Kintu amader record theke bojha jacche na ei taka kothay theke eseche, tai ekhon charte
+parchi na. Proman niye apnar branch e ashun." """
 
 ANSWER = """You answer one bank customer's question, kindly and briefly. Use only the notices, documents and account facts in the data.
 - A bank's own notice is newer than its documents and wins for ordinary matters such as opening hours or fees.
@@ -97,4 +103,4 @@ that the report was received, and what they can do next: the owner should contac
 official hotline or branch. Nothing about amounts, freezes, accounts or what we found.
 
 report_to_bank: in English, for a fraud officer, at most 9 sentences: what was claimed, what the records show with the
-ids, which document was used, what was frozen, what was lost, and what stays in doubt.""" + LANGUAGE
+ids, which document was used (`documents_we_cited`), what was frozen, what was lost, and what stays in doubt.""" + LANGUAGE

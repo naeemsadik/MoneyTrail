@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS cases (
     customer_id       text NOT NULL,
     subject_account   text,                                  -- victim's account, or the frozen account
     disputed          text[] NOT NULL DEFAULT '{}',          -- the stolen transfers
-    language          text NOT NULL DEFAULT 'en',
+    language          text NOT NULL DEFAULT 'english',
     verdict           jsonb,
     signals           jsonb,
     trace             jsonb,

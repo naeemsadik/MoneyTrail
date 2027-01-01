@@ -8,10 +8,12 @@ from app.core.ids import BANK_NAMES, accounts_in, bank_of
 from app.graphs.context import Context
 from app.graphs.nodes import facts as fx
 from app.graphs.nodes.dispatch import OPEN
+from app.graphs.nodes.plain_words import MESSAGES, OTHER_ACCOUNT, RECEIVED
 from app.graphs.nodes.state import Tick
 from app.llm.client import About, LLMDown, ask
 from app.llm.prompts import CLOSE
 from app.llm.schemas import Closing
+from app.llm.script import WRITE_IN, one_script
 from app.runtime.outbox import plan
 from app.store import db
 from app.store.records import step
@@ -133,7 +135,7 @@ def _facts(state: Tick, amounts: dict) -> dict:
     mine = [f for f in state["freezes"] if f["case_uid"] == state["case_uid"]]
     summary, verdict = state["case"]["summary"], state.get("verdict") or {}
     return {
-        "language_of_the_customer": state["case"]["language"],
+        "write_to_the_customer_in": WRITE_IN[state["case"]["language"]],
         "customer_owns_the_account": _told_everything(state),
         "messages_of_the_customer": [m["text"] for m in state["messages"]],
         "outcome": outcome_of(state, amounts), "amounts_in_taka": amounts,
@@ -143,6 +145,8 @@ def _facts(state: Tick, amounts: dict) -> dict:
                             for f in mine if f["kind"] == "PERMANENT" and f["status"] == "ACTIVE"],
         "frozen_only_for_a_while": [{k: f[k] for k in ("account_id", "amount", "basis")} for f in mine
                                     if f["kind"] == "TEMPORARY"],
+        "documents_we_cited": sorted({a["body"]["basis"] for a in state["actions"]
+                                      if a["status"] == "DONE" and a["body"].get("basis")}),
         "verdict": {k: verdict.get(k) for k in ("case_verdict", "money_is", "kind", "unknowns", "contradictions",
                                                 "what_would_settle_it") if k in verdict},
         "reasons": [r["text"] for r in verdict.get("reasons", [])],
@@ -155,19 +159,23 @@ def _facts(state: Tick, amounts: dict) -> dict:
 
 
 async def _texts(state: Tick, runtime: Runtime[Context], amounts: dict, left: float) -> dict:
+    plain = template(state, amounts)
     seconds = left * runtime.context.run.clock.seconds_per_minute
-    if seconds > 12:
-        try:
-            found = await ask(About("close", runtime.context.run.uid, state["case_uid"]), Closing, CLOSE,
-                              _facts(state, amounts), seconds=min(15, seconds - 6), tries=1, strong=True, effort="low")
-        except LLMDown:
-            return template(state, amounts)
-        own = {a for m in state["messages"] for a in m["accounts"]}
-        if set(accounts_in(found.message_to_caller)) <= own:
-            return found.model_dump()
-        # It named somebody else's account to the customer. Then the plain words go out instead.
-        return template(state, amounts) | {"report_to_bank": found.report_to_bank}
-    return template(state, amounts)
+    if seconds <= 12:
+        return plain
+    try:
+        found = await ask(About("close", runtime.context.run.uid, state["case_uid"]), Closing, CLOSE,
+                          _facts(state, amounts), seconds=min(15, seconds - 6), tries=1, strong=True, effort="low")
+    except LLMDown:
+        return plain
+    if not _told_everything(state):        # for somebody who is not the owner the words are fixed: nothing can slip out
+        return plain | {"report_to_bank": found.report_to_bank}
+    language = state["case"]["language"]
+    own = {a for m in state["messages"] for a in m["accounts"]}
+    message = one_script(found.message_to_caller, language)
+    for account_id in set(accounts_in(message)) - own:
+        message = message.replace(account_id, OTHER_ACCOUNT[language])
+    return {"message_to_caller": message, "report_to_bank": found.report_to_bank}
 
 
 def _told_everything(state: Tick) -> bool:
@@ -180,35 +188,13 @@ def _told_everything(state: Tick) -> bool:
     return any(left & set(m["accounts"]) for m in state["messages"])
 
 
-RECEIVED = ("Thank you. We have received your report and our fraud team has it. Please ask the owner of the account to "
-            "contact their own bank at once, through the official hotline or a branch.",
-            "ধন্যবাদ। আপনার অভিযোগ আমরা পেয়েছি এবং আমাদের ফ্রড টিম তা দেখছে। অ্যাকাউন্টের মালিককে এখনই তাঁর ব্যাংকের হটলাইন বা শাখায় "
-            "যোগাযোগ করতে বলুন।")
-
-
 def template(state: Tick, amounts: dict) -> dict:
     """Plain words from the record, for when the model is down or there is no time left."""
-    outcome, bangla = outcome_of(state, amounts), state["case"]["language"] == "bangla"
+    outcome = outcome_of(state, amounts)
     saved, stolen = f"{amounts['frozen'] + amounts['returned']:,}", f"{amounts['stolen']:,}"
-    said = {
-        "RECOVERED": (f"We found your {stolen} Tk and it is frozen for good. Your bank will contact you about getting it back.",
-                      f"আপনার {stolen} টাকা আমরা খুঁজে পেয়েছি এবং স্থায়ীভাবে আটকে রেখেছি। টাকা ফেরতের বিষয়ে আপনার ব্যাংক যোগাযোগ করবে।"),
-        "PARTIAL": (f"We could save {saved} Tk of your {stolen} Tk. The rest was gone before it could be stopped. Please file a police report.",
-                    f"আপনার {stolen} টাকার মধ্যে {saved} টাকা আমরা বাঁচাতে পেরেছি। বাকিটা আগেই চলে গেছে। অনুগ্রহ করে থানায় অভিযোগ করুন।"),
-        "LOST": ("We are sorry. We followed your money but could not stop it in time. Please file a police report and contact your bank.",
-                 "আমরা দুঃখিত। আপনার টাকার পথ অনুসরণ করেছি, কিন্তু সময়মতো আটকাতে পারিনি। অনুগ্রহ করে থানায় অভিযোগ করুন ও ব্যাংকে যোগাযোগ করুন।"),
-        "RELEASED": ("The money in your account is free again. We are sorry for the trouble.",
-                     "আপনার অ্যাকাউন্টের টাকা এখন আবার ব্যবহার করতে পারবেন। অসুবিধার জন্য আমরা দুঃখিত।"),
-        "RELEASE_REFUSED": ("We could not confirm where the money came from, so the freeze stays for now. Please bring proof to your branch.",
-                            "টাকার উৎস আমরা নিশ্চিত করতে পারিনি, তাই আপাতত টাকা আটকে থাকছে। অনুগ্রহ করে প্রমাণসহ শাখায় যোগাযোগ করুন।"),
-        "DUPLICATE": ("This is already being handled in another case. You do not need to do anything.",
-                      "বিষয়টি আরেকটি কেসে দেখা হচ্ছে। আপনাকে কিছু করতে হবে না।"),
-    }.get(outcome, ("We checked your request and could not act on it. Please contact your bank's branch if you have more proof.",
-                    "আপনার অনুরোধ আমরা যাচাই করেছি, কিন্তু ব্যবস্থা নিতে পারিনি। আরও প্রমাণ থাকলে ব্যাংকের শাখায় যোগাযোগ করুন।"))
-    if not _told_everything(state):
-        said = RECEIVED
+    said = MESSAGES.get(outcome, MESSAGES["REJECTED"]) if _told_everything(state) else RECEIVED
     report = (f"Outcome {outcome}. Disputed {stolen} Tk; frozen for good {amounts['frozen']:,} Tk; taken as cash "
               f"{amounts['lost']:,} Tk; not visible to us {amounts['unseen']:,} Tk; not frozen {amounts['moving']:,} Tk. "
               f"Transfers: {', '.join(t['ref'] for t in state['disputed']) or 'none identified'}. "
               "Written from the record without the language model.")
-    return {"message_to_caller": said[1 if bangla else 0], "report_to_bank": report}
+    return {"message_to_caller": said[state["case"]["language"]].format(saved=saved, stolen=stolen), "report_to_bank": report}

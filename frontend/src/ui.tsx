@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import type { ApiError } from './api'
 
-export const taka = (amount: number) => `${amount.toLocaleString('en-IN')} Tk`
+export const taka = (amount: number) => `${amount.toLocaleString('en-US')} Tk`
 
 export const dollars = (amount: number | null, missing = false) =>
   amount === null ? 'price missing' : `$${amount.toFixed(4)}${missing ? ' + price missing' : ''}`
