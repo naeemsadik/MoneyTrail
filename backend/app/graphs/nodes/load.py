@@ -21,12 +21,10 @@ async def load(state: Tick, runtime: Runtime[Context]) -> Tick:
         db.rows("SELECT case_uid, kind, status, customer_id, subject_account, disputed, verdict, trace FROM cases"
                 " WHERE run_uid = %s AND case_uid <> %s", run.uid, case_uid),
         db.rows("SELECT id, case_kind, signals, text FROM corrections WHERE bank = %s ORDER BY id DESC LIMIT 30", case["bank"]))
-    freezes = await db.rows(
-        "SELECT * FROM freezes WHERE run_uid = %s AND (case_uid = %s OR account_id = %s)"
-        " AND status IN ('STARTING', 'ACTIVE', 'UNDER_REVIEW')",
-        run.uid, case_uid, case["subject_account"] if case["kind"] == "UNFREEZE" else None)
-    ended = await db.rows("SELECT * FROM freezes WHERE run_uid = %s AND case_uid = %s AND status IN ('LAPSED', 'RELEASED')",
-                          run.uid, case_uid)
+    account = case["subject_account"] if case["kind"] == "UNFREEZE" else None
+    found = await db.rows("SELECT * FROM freezes WHERE run_uid = %s AND (case_uid = %s OR account_id = %s)", run.uid, case_uid, account)
+    freezes = [f for f in found if f["status"] in ("STARTING", "ACTIVE", "UNDER_REVIEW")]
+    ended = [f for f in found if f["status"] in ("LAPSED", "RELEASED")]
     owners = [o for o in others if o["kind"] == "UNFREEZE"]
     for owner in owners:       # what the owners of accounts on the trail say, for a theft case to weigh
         said = await db.rows(

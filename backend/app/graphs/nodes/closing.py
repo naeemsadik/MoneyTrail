@@ -138,7 +138,7 @@ def _facts(state: Tick, amounts: dict) -> dict:
         "write_to_the_customer_in": WRITE_IN[state["case"]["language"]],
         "customer_owns_the_account": _told_everything(state),
         "messages_of_the_customer": [m["text"] for m in state["messages"]],
-        "outcome": outcome_of(state, amounts), "amounts_in_taka": amounts,
+        "outcome": outcome_of(state, amounts), **_money(state, amounts),
         "why_not_handled": _why_aside(summary),
         "disputed_transfers": [{k: t[k] for k in ("ref", "at", "amount", "to_bank")} for t in state["disputed"]],
         "frozen_for_good": [{k: f[k] for k in ("account_id", "amount", "basis")} | {"bank": BANK_NAMES[f["bank"]]}
@@ -156,6 +156,14 @@ def _facts(state: Tick, amounts: dict) -> dict:
         "could_not_be_sent": [f"{a['type']} {a['target']}: {a['error']}" for a in state["actions"] if a["status"] == "FAILED"],
         "questions": summary.get("question"), "answers": summary.get("answer"),
     }
+
+
+def _money(state: Tick, amounts: dict) -> dict:
+    """A theft case is about what was stolen, an unfreeze case about the freezes on one account."""
+    if state["case"]["kind"] != "UNFREEZE":
+        return {"amounts_in_taka": amounts}
+    return {name: [{k: f[k] for k in ("freeze_id", "amount", "kind", "basis")} for f in freezes] for name, freezes in
+            (("freezes_that_stay", state["freezes"]), ("freezes_that_ended", state["ended_freezes"]))}
 
 
 def _why_aside(summary: dict) -> str | None:
