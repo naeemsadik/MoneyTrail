@@ -22,6 +22,7 @@ class FakeCity:
         self.seen_keys, self.calls, self.trouble = {}, [], {}   # trouble: type -> list of "503", "504 lost", "504 done"
         self.ids, self.n, self.events = itertools.count(1), itertools.count(1), []
         self.connected, self.deliver = {"BCB", "NEON", "DOEL"}, None
+        self.opened_twice = 0
         self.lasts, self.lapses = None, {}   # minutes a temporary freeze really lasts; None: until the end
 
     def now(self):
@@ -57,6 +58,7 @@ class FakeCity:
         if rest == ["cases"]:
             known = next((c for c, m in self.cases.items() if set(m) & set(body["message_ids"])), None)
             if known:
+                self.opened_twice += 1
                 return self.say({"error": "MESSAGE_IN_CASE", "case_id": known}, 409)
             case_id = f"K-{next(self.ids)}"
             self.cases[case_id] = body["message_ids"]

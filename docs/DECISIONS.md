@@ -53,3 +53,9 @@ Short notes on choices that were not in the plan, in the order we made them.
   Banglish answers.
 - **An answer looks at the hour, not only at the day.** A helpline that closes at 11 is closed at 11:24.
 - **An answer that rests on invented evidence counts as no answer.** It does not replace an earlier verdict.
+- **A limit for one request is not a limit for the money.** If a bank takes at most 50,000 Tk in one request and says that
+  more requests are allowed, we send several. Only the document's own words allow that: otherwise a large amount could slip
+  past a rule that wants an approval.
+- **A final no is asked only once.** If a request can no longer finish before the run ends, or the city says that it is
+  wrong, the same request is not planned again. Only "the bank is down" is worth another try.
+- **The first request opens the case in the city**, and the others of that case wait for it.

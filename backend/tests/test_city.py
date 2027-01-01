@@ -16,8 +16,10 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 RULES = [
     Rule(doc_id="N-TEMP", issuer="NEON", bank="NEON", purpose="freeze", situation="", effect="TEMPORARY", requires=("TRACE",), duration_minutes=25, quote="q"),
-    Rule(doc_id="N-CONF", issuer="NEON", bank="NEON", purpose="confirm", situation="", effect="PERMANENT", requires=("TRACE", "STATEMENT"), quote="q")]
-DOCS = [{"id": r.doc_id, "issuer": "NEON", "title": r.doc_id, "issued": "2026-01-01", "effective": "2026-01-01", "replaces": None,
+    Rule(doc_id="N-CONF", issuer="NEON", bank="NEON", purpose="confirm", situation="", effect="PERMANENT", requires=("TRACE", "STATEMENT"), quote="q"),
+    Rule(doc_id="D-LIMIT", issuer="DOEL", bank="DOEL", purpose="freeze", situation="", amount_max=50_000, per_request_limit=50_000,
+         more_requests="ALLOWED", requires=("TRACE",), quote="q")]
+DOCS = [{"id": r.doc_id, "issuer": r.issuer, "title": r.doc_id, "issued": "2026-01-01", "effective": "2026-01-01", "replaces": None,
          "format": "TEXT", "text": "q", "answers_about": "", "helps_to_judge": False, "overrides": [], "rules": [r.model_dump(mode="json")]} for r in RULES]
 
 
@@ -60,7 +62,7 @@ async def playing(monkeypatch, city: FakeCity, model: Model | None, connection="
             monkeypatch.setattr(module, "ask", model)
         monkeypatch.setattr("app.runtime.runs.CLOSING_SECONDS", 1)     # the fake city's minutes are short
         monkeypatch.setattr("app.runtime.runs.ONE_THOUGHT", 0.5)
-    await db.run("TRUNCATE runs CASCADE")
+    await db.run("TRUNCATE runs, failures CASCADE")
     engine = Engine()
     engine.library._take(DOCS)
     engine.runs.cities[connection] = CityClient(Connection(connection, "http://city", "k"), city.transport())
@@ -124,6 +126,33 @@ async def test_a_theft_from_message_to_close(monkeypatch):
     assert case["outcome"] == "RECOVERED"
     assert [f["kind"] for f in city.freezes.values()] == ["PERMANENT"] and city.freezes.popitem()[1]["amount"] == 85_000
     assert len(requests(city)) == 1 and len(requests(city, "CONFIRM_FREEZE")) == 1
+    assert city.opened_twice == 0           # the first two requests leave together, and one of them opens the case
+
+
+async def test_more_than_one_request_may_hold_is_split(monkeypatch):
+    city = theft_city()
+    city.account("DW-1", 10, opened="2026-12-20")
+    city.pay("TX-2", 0, "NB-1", "DW-1", 85_000)
+    async with playing(monkeypatch, city, Model()):
+        await write(city)
+        await until(lambda: _count(city, 2))
+    assert sorted(r["amount"] for r in requests(city)) == [35_000, 50_000]
+    assert {r["account_id"] for r in requests(city)} == {"DW-1"}
+
+
+async def _count(city, number):
+    return len(city.freezes) >= number
+
+
+async def test_too_late_is_said_once(monkeypatch):
+    """Nothing can finish any more. We notice it once, and do not go round in circles."""
+    city = theft_city()
+    monkeypatch.setitem(outbox.TAKES, "REQUEST_FREEZE", 10_000)
+    async with playing(monkeypatch, city, Model()):
+        await write(city)
+        await until(closed)
+    late = await db.rows("SELECT 1 FROM outbox WHERE error = 'TOO_LATE' AND type = 'REQUEST_FREEZE'")
+    assert len(late) == 1 and not requests(city)
 
 
 @pytest.mark.parametrize("trouble", ["504 done", "504 hidden", "504 lost", "503"])
@@ -134,7 +163,8 @@ async def test_a_bank_that_does_not_answer_leads_to_one_freeze(monkeypatch, trou
         await write(city)
         case = (await until(closed))[0]
     assert case["outcome"] == "RECOVERED" and len(city.freezes) == 1
-    assert not await db.rows("SELECT 1 FROM failures WHERE settled IS NULL AND source LIKE 'outbox:%%'")
+    left = await db.rows("SELECT source, code, message FROM failures WHERE settled IS NULL AND source LIKE 'outbox:%%'")
+    assert not left
 
 
 async def test_a_crash_before_and_after_sending_leads_to_one_freeze(monkeypatch):

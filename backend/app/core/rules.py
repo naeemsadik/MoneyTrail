@@ -46,6 +46,12 @@ class Rule(BaseModel, frozen=True):
     def basis(self) -> str:
         return self.cite or self.doc_id
 
+    @property
+    def can_be_split(self) -> bool:
+        """"Up to 50,000 in one request, send more requests for more" limits a request, not the money.
+        Only if the document says so itself: otherwise a large amount could slip past the rule that wants an approval."""
+        return bool(self.per_request_limit) and self.more_requests == "ALLOWED" and self.amount_max == self.per_request_limit
+
     def width(self) -> float:
         """How wide its amounts are. A narrower rule is more specific."""
         return (self.amount_max if self.amount_max is not None else float("inf")) - (self.amount_min or 0)
@@ -135,7 +141,7 @@ def applies(rule: Rule, bank: str, purpose: Purpose, amount: int, now: datetime)
         return False
     if rule.amount_min is not None and amount < rule.amount_min:
         return False
-    if rule.amount_max is not None and amount > rule.amount_max:
+    if rule.amount_max is not None and amount > rule.amount_max and not rule.can_be_split:
         return False
     if rule.hours_from and rule.hours_to:
         start, end, at = _clock(rule.hours_from), _clock(rule.hours_to), now.astimezone(DHAKA).time()

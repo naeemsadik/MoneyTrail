@@ -20,6 +20,7 @@ from app.store import db
 from app.store.records import step
 
 WATCH_MINUTES, RENEW_BEFORE = 30, 3
+DOWN = ("BANK_UNAVAILABLE", "CITY_UNREACHABLE")      # it did not happen now, but it may later
 # Whatever a rule needs is turned into the question that can bring it.
 QUESTION_FOR = {"STATEMENT": "HOW_IT_HAPPENED", "FILE": "PAYMENT_PROOF", "POLICE_REPORT": "POLICE_REPORT"}
 
@@ -80,6 +81,9 @@ async def dispatch(state: Tick, runtime: Runtime[Context]) -> Tick:
 async def _record(conn, run, state, type, target, purpose, body, *, reason, account=None, amount=None, rule=None,
                   evidence=()) -> list[int]:
     """Plan the action and write its step in the same transaction. A repeat writes neither."""
+    if any(a["status"] == "FAILED" and (a["error"] == "TOO_LATE" or a["error"] not in DOWN and a["body"] == body)
+           for a in tried(state, type, target)):
+        return []              # a final no stays a no: asking the same again would go round in circles
     row = await plan(conn, run, state["case_uid"], type, target, purpose, body)
     if row is None:
         return []
@@ -139,7 +143,7 @@ def _may_try_again(before: list[dict]) -> bool:
     reasons = [(a["result"] or {}).get("reason") for a in before if a["status"] == "REFUSED"]
     if "DUPLICATE_REQUEST" in reasons or any(reasons.count(r) > 1 for r in reasons):
         return False
-    down = [a for a in before if a["status"] == "FAILED" and a["error"] == "BANK_UNAVAILABLE"]
+    down = [a for a in before if a["status"] == "FAILED" and a["error"] in DOWN]
     if down and before[-1] is down[-1]:
         waited = datetime.now().astimezone() - datetime.fromisoformat(down[-1]["created_at"])
         return waited > timedelta(seconds=min(2 ** len(down), 20))

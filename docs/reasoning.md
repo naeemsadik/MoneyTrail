@@ -275,9 +275,12 @@ hours. Each row carries its exact sentence, and code checks that the sentence is
 | Instead | What would happen |
 |---|---|
 | Search the documents for each decision (RAG) | Slower and dearer each time. Two similar cases could get two different rules, and a memo without force could win because it sounds right |
+| A memory graph with dates, in which a model decides what replaces what and old facts fade | Good for long chats with one person. But a bank rule does not fade: it counts fully until the day it is replaced, and then not at all. The documents say themselves from when they count and what they replace, so code compares dates and ids. A model would only add a chance to be wrong. We took over the good part: nothing is deleted, every rule has its dates, and a run knows what was withdrawn and when |
 | Write the rules into the code by hand | Exact today. But a rule change during a run could not be read |
 
-**It costs:** one wrong row would be wrong in every case at that bank. That is why each has a quote and a person can check it.
+**It costs:** one wrong row would be wrong in every case at that bank. That is why each has a quote and a person can check it. One test
+goes through all five banks, hours and amounts, and wants a rule for each. It exists because we once read "up to 50,000 Tk in
+one request, send more requests for more" as "nothing above 50,000".
 **Where:** `library/compile.py`, `library/rules.json`, `core/rules.py`
 
 ### 18. Who may make a rule is decided by code

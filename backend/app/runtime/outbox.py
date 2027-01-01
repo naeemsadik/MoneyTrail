@@ -63,6 +63,7 @@ class Outbox:
         self._on_change = on_change    # a case became dirty
         self._on_result = on_result    # a finished action, to be applied
         self._busy: set[int] = set()
+        self._opening: dict[str, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task] = set()
 
     async def work(self, run: Run) -> None:
@@ -165,6 +166,12 @@ class Outbox:
         self._on_change()
 
     async def _open_city_case(self, run: Run, case_uid: str) -> str:
+        """The first requests of a case leave together, and only one of them opens it."""
+        async with self._opening.setdefault(case_uid, asyncio.Lock()):
+            case = await db.row("SELECT city_case_id FROM cases WHERE case_uid = %s", case_uid)
+            return case["city_case_id"] or await self._open_now(run, case_uid)
+
+    async def _open_now(self, run: Run, case_uid: str) -> str:
         """Safe to repeat: a message that is already in a case tells us which case it is."""
         found = await db.rows("SELECT message_id, in_city_case FROM messages WHERE run_uid = %s AND case_uid = %s"
                               " ORDER BY city_at, message_id", run.uid, case_uid)

@@ -158,6 +158,7 @@ def quoted_from(quote: str, texts: dict[str, str]) -> list[str]:
 
 
 TEMPORARY = re.compile(r"temporar|অস্থায়ী|সাময়িক", re.IGNORECASE)
+CONFIRM = re.compile(r"\bconfirm|permanent|নিশ্চিত|স্থায়ী", re.IGNORECASE)
 REPORT = re.compile(r"police|general diary|\bG\.?D\b|থানা|জিডি|সাধারণ ডায়েরি", re.IGNORECASE)
 
 
@@ -227,7 +228,7 @@ async def compile_document(doc: dict, text: str, run_uid: str | None = None) -> 
         Rule(doc_id=doc["id"], issuer=doc["issuer"], bank=bank, issued=_day(doc["issued"]),
              effective=_day(doc["effective"]), replaces=doc["replaces"], **row.model_dump())
         for row in found.rows if quote_is_real(row.quote, text) and (row.requires or row.requires_any)
-        and (about_temporary or row.purpose != "confirm")
+        and (row.purpose != "confirm" or about_temporary or CONFIRM.search(row.quote))
     ]
     rules = merge(rules)
     # A document can only push a rule aside if it names the other one and brings its own for the same purpose.

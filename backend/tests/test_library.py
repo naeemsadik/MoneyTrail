@@ -6,7 +6,7 @@ import pytest
 
 from app.city.clock import DHAKA
 from app.core.ids import may_make_rules
-from app.core.rules import Proof, Rule, RuleDoc, fits, in_force, without_overridden
+from app.core.rules import Proof, Rule, RuleDoc, applies, fits, in_force, without_overridden
 from app.graphs.nodes.dispatch import _parts
 from app.graphs.nodes.theft import report_matches
 from app.graphs.nodes.facts import clean_reasons
@@ -82,6 +82,16 @@ def test_a_large_amount_is_split_unless_the_bank_takes_one_request_only():
     assert _parts(120, rule()) == [120]
 
 
+def test_a_limit_for_one_request_is_no_limit_for_the_money():
+    night = datetime(2027, 1, 1, 23, 0, tzinfo=DHAKA)
+    def covers(amount, **more):
+        return applies(rule(amount_max=50, **more), "X", "freeze", amount, night)
+    assert covers(120, per_request_limit=50, more_requests="ALLOWED") and covers(50, per_request_limit=50)
+    assert not covers(120) and not covers(120, per_request_limit=50, more_requests="FORBIDDEN")
+    assert not covers(120, per_request_limit=50)
+    assert not covers(120, per_request_limit=20, more_requests="ALLOWED")
+
+
 def test_numbers_as_people_write_them():
     assert {25_000, 125_000, 7} <= numbers_in("25,000 Tk, 1,25,000 and ৭")
 
@@ -107,3 +117,11 @@ def test_a_document_is_neither_evidence_nor_made_up():
     reasons = [{"text": "r", "evidence_ids": ["TX-1", "BK-1"]}, {"text": "s", "evidence_ids": ["TX-9"]}]
     kept, made_up = clean_reasons(reasons, facts)
     assert kept == [{"text": "r", "evidence_ids": ["TX-1"]}] and made_up == ["TX-9"]
+
+
+@pytest.mark.parametrize("bank", ["BCB", "DOEL", "NEON", "OHB", "SKY"])
+@pytest.mark.parametrize("hour", [3, 12, 23])
+def test_every_bank_has_a_rule_for_every_amount(bank, hour):
+    """Whatever was stolen, some rule in force covers it. What it still needs is another question."""
+    for amount in (1, 25_000, 25_001, 50_000, 50_001, 100_000, 100_001, 3_000_000):
+        assert fits(RULES, COUNTING, bank, "freeze", amount, datetime(2027, 1, 1, hour, 40, tzinfo=DHAKA), Proof("X-1")), amount
