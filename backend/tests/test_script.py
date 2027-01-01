@@ -1,10 +1,16 @@
-from app.graphs.nodes.plain_words import MESSAGES, OTHER_ACCOUNT, RECEIVED
-from app.llm.script import _LETTERS, WRITE_IN, one_script
+from app.graphs.nodes.plain_words import MESSAGES, NOT_KNOWN, OTHER_ACCOUNT, RECEIVED
+from app.llm.script import _LETTERS, WRITE_IN, one_script, wrong_letters
 
 
 def test_a_stray_bangla_syllable_becomes_latin():
     assert one_script("support paowa jayনি. ৫০০ taka", "banglish") == "support paowa jayni. 500 taka"
     assert one_script("bondho hoyeছে।", "banglish") == "bondho hoyechhe."
+
+
+def test_whole_sentences_in_the_wrong_letters_are_noticed():
+    assert wrong_letters("আমাদের রেকর্ডে এই শাখার ঠিকানা নেই।", "banglish")
+    assert not wrong_letters("support paowa jayনি. 500 taka, doya kore branch e jogajog korun", "banglish")
+    assert not wrong_letters("আমাদের রেকর্ডে নেই।", "bangla")
 
 
 def test_bangla_stays_bangla_and_every_letter_is_known():
@@ -14,6 +20,6 @@ def test_bangla_stays_bangla_and_every_letter_is_known():
 
 
 def test_every_fixed_sentence_exists_in_all_three_languages():
-    for texts in (*MESSAGES.values(), RECEIVED, OTHER_ACCOUNT):
+    for texts in (*MESSAGES.values(), RECEIVED, NOT_KNOWN, OTHER_ACCOUNT):
         assert set(texts) == set(WRITE_IN)
         assert texts["banglish"] == one_script(texts["banglish"], "banglish") and texts["english"].isascii()

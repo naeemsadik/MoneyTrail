@@ -29,6 +29,7 @@ class RunLibrary:
     docs: dict[str, dict]
     rules: list[Rule]
     counting: set[str]
+    coming: set[str]         # announced, but not in force yet: good for an answer, never for an action
 
     def guidance(self, banks: set[str]) -> list[dict]:
         """The banks' own words on telling stolen money from honest money. Long manuals are left out."""
@@ -39,12 +40,22 @@ class RunLibrary:
     def rule_docs(self) -> dict[str, dict]:
         return {i: self.docs[i] for i in self.counting}
 
+    def to_answer_from(self) -> dict[str, dict]:
+        """Customers also ask about what is announced for next week."""
+        return {i: self.docs[i] | {"starts_later": i in self.coming} for i in self.counting | self.coming}
+
 
 def count(docs: dict[str, dict], today: date, withdrawn: set[str] = frozenset()) -> set[str]:
     """The documents that we may act on: in force, and from somebody who can make rules."""
     listed = [RuleDoc(doc_id=d["id"], replaces=d["replaces"],
                       effective=date.fromisoformat(d["effective"][:10]) if d["effective"] else None) for d in docs.values()]
     return {i for i in core.in_force(listed, today, withdrawn) if may_make_rules(docs[i]["issuer"])}
+
+
+def announced(docs: dict[str, dict], today: date, withdrawn: set[str] = frozenset()) -> set[str]:
+    """Documents from a bank or the City Office that start on a later day."""
+    return {i for i, d in docs.items() if d["effective"] and date.fromisoformat(d["effective"][:10]) > today
+            and i not in withdrawn and may_make_rules(d["issuer"])}
 
 
 class Library:
@@ -95,8 +106,9 @@ class Library:
             if change["doc"]:
                 docs[change["doc_id"]] = change["doc"]
                 rules = [r for r in rules if r.doc_id != change["doc_id"]] + [Rule(**r) for r in change["rules"] or []]
-        counting = count(docs, run.now().date(), withdrawn)
-        return RunLibrary(docs, core.without_overridden(rules, docs, counting), counting)
+        today = run.now().date()
+        counting = count(docs, today, withdrawn)
+        return RunLibrary(docs, core.without_overridden(rules, docs, counting), counting, announced(docs, today, withdrawn))
 
     async def change_rule(self, run: Run, event: dict) -> None:
         """Withdraw at once, so the old rule is not used while the new one is being read."""

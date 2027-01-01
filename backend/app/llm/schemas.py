@@ -72,9 +72,14 @@ class UnfreezeAssessment(BaseModel):
 
 
 class Reply(BaseModel):
+    what_the_data_says: str = Field(description="In English, for us: what notices, documents or accounts say about exactly "
+                                                "this, and what follows for today's date. Settle any contradiction here")
+    quote: str = Field(description="The sentence or table row with the answer, copied letter by letter from the source. "
+                                   "Empty for facts of the customer's own account, or if nothing speaks about it")
     answer: str = Field(description="The message to the customer, in their language and script")
-    sources: list[str] = Field(description="Ids of the notices and documents used")
-    answered: bool = Field(description="False if nothing in the data answers the question")
+    sources: list[str] = Field(description="Ids of the notices, documents and own accounts that really contain the "
+                                            "answer. Empty if none of them speaks about it")
+    answered: bool = Field(description="False if nothing in the data speaks about what was asked")
 
 
 class Closing(BaseModel):

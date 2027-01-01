@@ -42,7 +42,7 @@ class Model:
                                       reasons=[{"text": "r", "evidence_ids": data["evidence_ids"][:1]}], officer_corrections_used=[])
         if schema is Closing:
             return Closing(message_to_caller="done", report_to_bank="done")
-        return Reply(answer="answer", sources=[], answered=True)
+        return Reply(what_the_data_says="", quote="", answer="answer", sources=[], answered=True)
 
 
 @contextlib.asynccontextmanager
@@ -132,6 +132,7 @@ async def test_a_bank_that_does_not_answer_leads_to_one_freeze(monkeypatch, trou
         await write(city)
         case = (await until(closed))[0]
     assert case["outcome"] == "RECOVERED" and len(city.freezes) == 1
+    assert not await db.rows("SELECT 1 FROM failures WHERE settled IS NULL AND source LIKE 'outbox:%%'")
 
 
 async def test_a_crash_before_and_after_sending_leads_to_one_freeze(monkeypatch):

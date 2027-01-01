@@ -122,6 +122,10 @@ class Outbox:
             return await self._refused_to_take(run, row, error)
         await self._adopt(run, row, answer["action_id"], answer["ready_at"])
         await settle_failures(run.uid, f"outbox:{row['id']}", f"Sent on try {row['attempts']}")
+        earlier = await db.rows("SELECT id FROM outbox WHERE case_uid = %s AND type = %s AND target = %s AND id < %s"
+                                " AND status = 'FAILED'", row["case_uid"], row["type"], row["target"], row["id"])
+        for failed in earlier:
+            await settle_failures(run.uid, f"outbox:{failed['id']}", "A new request went through later")
 
     async def _adopt(self, run: Run, row: dict, action_id: str, ready_at: str) -> None:
         await db.run("UPDATE outbox SET status = 'SENT', action_id = %s, ready_at = %s, error = NULL,"

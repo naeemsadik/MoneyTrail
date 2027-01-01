@@ -10,7 +10,7 @@ from app.core.rules import Proof, Rule, RuleDoc, fits, in_force, without_overrid
 from app.graphs.nodes.dispatch import _parts
 from app.graphs.nodes.theft import report_matches
 from app.library.compile import merge, numbers_in, quote_is_real
-from app.library.store import RULES_FILE
+from app.library.store import RULES_FILE, announced
 
 DOCS = {d["id"]: d for d in json.loads(RULES_FILE.read_text(encoding="utf-8"))["documents"]}
 TODAY = date(2027, 1, 1)
@@ -34,6 +34,13 @@ def test_every_rule_has_its_sentence_in_the_document():
 def test_papers_from_nobody_have_no_force():
     strangers = [d for d in DOCS.values() if not may_make_rules(d["issuer"])]
     assert strangers and all(not d["rules"] and d["id"] not in COUNTING for d in strangers)
+
+
+def test_announcements_can_be_told_but_never_acted_on():
+    coming = announced(DOCS, TODAY)
+    assert coming and not coming & COUNTING and all(DOCS[i]["effective"] > TODAY.isoformat() for i in coming)
+    assert all(may_make_rules(DOCS[i]["issuer"]) for i in coming)
+    assert not announced(DOCS, TODAY, withdrawn=coming)
 
 
 @pytest.mark.parametrize("bank", ["BCB", "DOEL", "NEON", "OHB", "SKY"])

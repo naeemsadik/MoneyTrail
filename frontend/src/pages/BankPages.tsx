@@ -45,7 +45,7 @@ export function Freezes() {
   )
 }
 
-type Answered = { id: string; run_id: string; from: string; text: string; reply: string | null; at: string; replied_at: string | null; why: string | null; cost_usd: number }
+type Answered = { id: string; run_id: string; from: string; text: string; reply: string | null; at: string; replied_at: string | null; sources: string[]; why: string | null; cost_usd: number }
 
 export function Messages() {
   const { data, error } = usePoll<{ messages: Answered[] }>('/bank/messages')
@@ -58,7 +58,7 @@ export function Messages() {
           <ul className="divide-y divide-line text-sm">{data.messages.map((m) => (
             <li key={m.run_id + m.id + m.at} className="grid gap-4 px-4 py-3 md:grid-cols-2">
               <div><p className="whitespace-pre-wrap">{m.text}</p><p className="mt-1 text-xs text-soft">{m.from}, {m.run_id}, {clock(m.at)}</p></div>
-              <div>{m.reply ? <p className="whitespace-pre-wrap">{m.reply}</p> : <p className="text-soft">Being answered</p>}<p className="mt-1 text-xs text-soft">{m.replied_at && `Sent ${clock(m.replied_at)}. `}{m.why} AI cost {dollars(m.cost_usd)}</p></div>
+              <div>{m.reply ? <p className="whitespace-pre-wrap">{m.reply}</p> : <p className="text-soft">Being answered</p>}<p className="mt-1 text-xs text-soft">{m.replied_at && `Sent ${clock(m.replied_at)}. `}{m.sources.length > 0 && `From ${m.sources.join(', ')}. `}{m.why} AI cost {dollars(m.cost_usd)}</p></div>
             </li>))}
           </ul>
         )}

@@ -15,12 +15,14 @@ from app.core import routing
 from app.core.ids import CITY_OFFICE, transfers_in
 from app.core.routing import Kind
 from app.graphs.context import Context
+from app.graphs.nodes.plain_words import NOT_KNOWN
 from app.graphs.nodes.trail import transfer_record
 from app.graphs.same_theft import owners_case
+from app.library.compile import quote_is_real
 from app.llm.client import About, LLMDown, ask
 from app.llm.prompts import ANSWER, PICK, UNDERSTAND
 from app.llm.schemas import Pick, Reply, Understanding
-from app.llm.script import WRITE_IN, one_script
+from app.llm.script import WRITE_IN, one_script, wrong_letters
 from app.runtime import results
 from app.store import db
 from app.store.records import step
@@ -168,7 +170,8 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
                             " ORDER BY updated_at DESC", bank)
     about, question = About("answer", ctx.run.uid, message_id=message_id), claim["question"]
     data = {
-        "write_to_the_customer_in": WRITE_IN[claim["language"]], "customers_bank": bank, "message": text, "question": question, "now_in_the_city": ctx.run.now().isoformat(),
+        "write_to_the_customer_in": WRITE_IN[claim["language"]], "customers_bank": bank, "message": text, "question": question,
+        "now_in_the_city": ctx.run.now().strftime("%A %d %B %Y, %H:%M"),
         "notices": [{"id": f"notice-{n['id']}", **{k: n[k] for k in ("title", "body")}, "changed": str(n["updated_at"])}
                     for n in notices],
         "customers_own_accounts": [
@@ -178,7 +181,20 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
     try:
         if question:
             data["documents"] = await _documents_for(ctx, bank, question, about)
-        return one_script((await ask(about, Reply, ANSWER, data)).answer, claim["language"])
+        # A question is answered only from something we can name. "Not mentioned" must never become "no".
+        texts = {d["id"]: d.get("text") or f"{d['title']}\n{d['body']}" for d in data["notices"] + data.get("documents", [])}
+        for last_try in (False, True):
+            reply = await ask(about, Reply, ANSWER, data)
+            sources = [s for s in reply.sources if s in accounts or (s in texts and quote_is_real(reply.quote, texts[s]))]
+            good = not wrong_letters(reply.answer, claim["language"]) and (sources or not reply.answered or not question)
+            if good or last_try:
+                break
+            data["try_again_because"] = "The answer had the wrong letters, or the quote was not exactly in the source."
+        await db.run("UPDATE messages SET understanding = understanding || %s WHERE run_uid = %s AND message_id = %s",
+                     Jsonb({"sources": sources}), ctx.run.uid, message_id)
+        if question and not (reply.answered and sources):
+            return NOT_KNOWN[claim["language"]]
+        return one_script(reply.answer, claim["language"])
     except LLMDown:
         return {"bangla": "আপনার বার্তা পেয়েছি। এই মুহূর্তে উত্তর দিতে পারছি না, অনুগ্রহ করে শাখায় যোগাযোগ করুন।",
                 "banglish": "Apnar message peyechi. Ei muhurte uttor dite parchi na, doya kore branch e jogajog korun."}.get(
@@ -187,14 +203,15 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
 
 async def _documents_for(ctx: Context, bank: str, question: str, about: About) -> list[dict]:
     library = await ctx.library.for_run(ctx.run)
-    useful = [d for d in library.rule_docs().values()
+    useful = [d for d in library.to_answer_from().values()
               if d.get("answers_about") and d["issuer"] in (bank, CITY_OFFICE)]
     listed = [{"id": d["id"], "issuer": d["issuer"], "title": d["title"], "about": d["answers_about"]} for d in useful]
     if not listed:
         return []
     picked = await ask(about, Pick, PICK, {"question": question, "customers_bank": bank, "documents": listed})
     by_id = {d["id"]: d for d in useful}
-    return [{k: by_id[i][k] for k in ("id", "issuer", "title", "effective", "text")} for i in picked.document_ids[:4] if i in by_id]
+    shown = ("id", "issuer", "title", "effective", "starts_later", "text")
+    return [{k: by_id[i][k] for k in shown} for i in picked.document_ids[:4] if i in by_id]
 
 
 def build(saver):

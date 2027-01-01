@@ -292,11 +292,15 @@ narrower one. If a rule changes in a run, it changes for that run only.
 
 ### 19. Notices answer questions and never allow a freeze
 
-**We chose:** officers' notices live in a table of their own, which the gate cannot even receive.
+**We chose:** officers' notices live in a table of their own, which the gate cannot even receive. An answer must copy the
+sentence it comes from, and code checks that the sentence is really in the notice or document. If not, the customer hears
+"we have no information about this".
 
 | Instead | What would happen |
 |---|---|
 | One pool of documents and notices | An officer writes "we now freeze without proof", and the service does |
+| Trust the model's answer | Seen: asked for a service that no document mentions, it said "no, we do not offer that". "Not mentioned" had become "no" |
+| Use only documents that are in force today | Seen: a customer asked about a branch that moves next week, and heard that we know nothing. Announcements may answer a question, but never allow an action |
 
 **Where:** `store/schema.sql`, `graphs/intake.py`
 

@@ -15,6 +15,12 @@ WRITE_IN = {"bangla": "Bangla, in Bangla letters", "banglish": "Banglish: Bangla
             "english": "English"}
 
 
+def wrong_letters(text: str, language: str) -> bool:
+    """More than a stray syllable in Bangla letters. Turning whole sentences into Latin letters cannot be read."""
+    letters = [c for c in text if c.isalpha()]
+    return language != "bangla" and sum("\u0980" <= c <= "\u09ff" for c in letters) > len(letters) * 0.1
+
+
 def one_script(text: str, language: str) -> str:
     """Text for somebody who writes in Latin letters. Bangla texts stay as they are."""
     if language == "bangla":

@@ -43,3 +43,7 @@ Short notes on choices that were not in the plan, in the order we made them.
   has to be closed before the run ends.
 - **The stack makes its own database password and privacy secret** on the first start (`database/start.sh`) and keeps them
   in a volume that only `db` and `api` can open. Nobody has to invent, copy or paste them, so nobody can lose or leak them.
+- **"I cannot withdraw my money" is a request for release** if the writer's own account is frozen. Most people do not know
+  that their money is frozen, only that it does not come out.
+- **An answer to a question has to quote its source**, and code looks the quote up. Otherwise the customer is told that we
+  have no information about it.

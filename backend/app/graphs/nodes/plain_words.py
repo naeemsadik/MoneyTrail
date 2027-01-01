@@ -11,6 +11,13 @@ RECEIVED = {
     "bangla": "ধন্যবাদ। আপনার অভিযোগ আমরা পেয়েছি এবং আমাদের ফ্রড টিম তা দেখছে। অ্যাকাউন্টের মালিককে এখনই তাঁর ব্যাংকের হটলাইন বা শাখায় "
               "যোগাযোগ করতে বলুন।"}
 
+# A question that no notice, document or record answers.
+NOT_KNOWN = {
+    "english": "We have no information about this, so we would rather not guess. Please ask your branch or the official hotline.",
+    "banglish": "Ei bishoye amader kache kono tottho nei, tai andaje kichu bolte chai na. Doya kore apnar branch e ba official "
+                "hotline e jiggesh korun.",
+    "bangla": "এ বিষয়ে আমাদের কাছে কোনো তথ্য নেই, তাই অনুমান করে কিছু বলতে চাই না। অনুগ্রহ করে আপনার শাখায় বা হটলাইনে জিজ্ঞাসা করুন।"}
+
 MESSAGES = {
     "RECOVERED": {
         "english": "We found your {stolen} Tk and it is frozen for good. Your bank will contact you about getting it back.",

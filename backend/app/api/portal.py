@@ -103,7 +103,7 @@ async def messages(user: dict = Depends(officer)) -> dict:
     return {"messages": [{
         "id": m["message_id"], "run_id": m["run_id"], "from": m["customer_name"], "text": m["text"], "reply": m["reply"],
         "at": m["city_at"].isoformat(), "replied_at": m["replied_at"] and m["replied_at"].isoformat(),
-        "why": (m["understanding"] or {}).get("why"), "cost_usd": float(m["cost_usd"])} for m in found]}
+        "why": (m["understanding"] or {}).get("why"), "sources": (m["understanding"] or {}).get("sources") or [], "cost_usd": float(m["cost_usd"])} for m in found]}
 
 
 @router.get("/notices")

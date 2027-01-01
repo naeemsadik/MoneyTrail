@@ -13,7 +13,7 @@ from app.graphs.nodes.state import Tick
 from app.llm.client import About, LLMDown, ask
 from app.llm.prompts import CLOSE
 from app.llm.schemas import Closing
-from app.llm.script import WRITE_IN, one_script
+from app.llm.script import WRITE_IN, one_script, wrong_letters
 from app.runtime.outbox import plan
 from app.store import db
 from app.store.records import step
@@ -187,6 +187,8 @@ async def _texts(state: Tick, runtime: Runtime[Context], amounts: dict, left: fl
         return plain | {"report_to_bank": found.report_to_bank}
     language = state["case"]["language"]
     own = {a for m in state["messages"] for a in m["accounts"]}
+    if wrong_letters(found.message_to_caller, language):       # there is no time to ask again
+        return plain | {"report_to_bank": found.report_to_bank}
     message = one_script(found.message_to_caller, language)
     for account_id in set(accounts_in(message)) - own:
         message = message.replace(account_id, OTHER_ACCOUNT[language])
