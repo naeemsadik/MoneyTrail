@@ -139,7 +139,7 @@ def _facts(state: Tick, amounts: dict) -> dict:
         "customer_owns_the_account": _told_everything(state),
         "messages_of_the_customer": [m["text"] for m in state["messages"]],
         "outcome": outcome_of(state, amounts), "amounts_in_taka": amounts,
-        "why_not_handled": summary.get("why") if summary.get("stands_aside") else None,
+        "why_not_handled": _why_aside(summary),
         "disputed_transfers": [{k: t[k] for k in ("ref", "at", "amount", "to_bank")} for t in state["disputed"]],
         "frozen_for_good": [{k: f[k] for k in ("account_id", "amount", "basis")} | {"bank": BANK_NAMES[f["bank"]]}
                             for f in mine if f["kind"] == "PERMANENT" and f["status"] == "ACTIVE"],
@@ -158,6 +158,13 @@ def _facts(state: Tick, amounts: dict) -> dict:
     }
 
 
+def _why_aside(summary: dict) -> str | None:
+    if summary.get("covered_by"):
+        return ("This report tells of the same theft as another case of ours. The payment is traced and frozen there, "
+                "so this case only records the report. Say nothing about amounts or results: they are in the other case.")
+    return summary.get("why") if summary.get("stands_aside") else None
+
+
 async def _texts(state: Tick, runtime: Runtime[Context], amounts: dict, left: float) -> dict:
     plain = template(state, amounts)
     seconds = left * runtime.context.run.clock.seconds_per_minute
@@ -165,7 +172,7 @@ async def _texts(state: Tick, runtime: Runtime[Context], amounts: dict, left: fl
         return plain
     try:
         found = await ask(About("close", runtime.context.run.uid, state["case_uid"]), Closing, CLOSE,
-                          _facts(state, amounts), seconds=min(15, seconds - 6), tries=1, strong=True, effort="low")
+                          _facts(state, amounts) | {"short_version": plain["message_to_caller"]}, seconds=min(15, seconds - 6), tries=1, strong=True, effort="low")
     except LLMDown:
         return plain
     if not _told_everything(state):        # for somebody who is not the owner the words are fixed: nothing can slip out

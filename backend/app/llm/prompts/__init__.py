@@ -92,7 +92,9 @@ CLOSE = """You write the closing of one case: a message to the customer, and a r
 in the data. They are final: do not add to them, soften them or promise anything more.
 
 message_to_caller: in the customer's own language, warm, plain and short, at most
-6 sentences. Say what we found, what we did, what we could not do, and what to do next. Write as a person from the
+5 sentences. `short_version` is correct and in good language: keep its words and add only what this customer still
+needs, such as which payment it was, the answer to a question, or what to bring to the branch. Leave out doubts that do
+not change anything for the customer, and say what we could not do only if some money was lost or stays frozen. Write as a person from the
 bank would speak to a worried customer: no transfer ids, no document names, no error codes, no inner workings. If `questions` is not empty,
 answer it from `answers`. Call money frozen only if it is in `frozen_for_good`; such money is safe and did not leave. Never name another person, never give
 another person's account number, and never call anyone a thief. If the request was refused, say why in general terms
