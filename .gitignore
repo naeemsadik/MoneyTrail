@@ -1,0 +1,16 @@
+# Source material from the organizers stays local; our own documents are published.
+/docs/*
+!/docs/DECISIONS.md
+!/docs/DESIGN.md
+!/docs/API_FINDINGS.md
+!/docs/RULES_TABLE.md
+
+.env
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+*.log
+*.dump

@@ -1,0 +1,148 @@
+"""Following the money: a pure function from bank records to "how much is where".
+
+It is computed again from the records every time. There is no running balance that could drift.
+
+Our choice where stolen and own money mix: the stolen money leaves first. That follows the thief
+as closely as the records allow, and it is written in every case record.
+"""
+import heapq
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Iterable
+
+CASH = "CASH"
+
+
+def beyond(bank: str) -> str:
+    """An account we cannot see, at a bank that is not connected. The trail ends there."""
+    return f"?{bank}"
+
+
+def is_end(account: str) -> bool:
+    return account == CASH or account.startswith("?")
+
+
+@dataclass(frozen=True)
+class Transfer:
+    ref: str
+    at: datetime
+    amount: int
+    source: str
+    target: str
+
+    def known_sides(self) -> int:
+        return sum(not side.startswith("?") for side in (self.source, self.target))
+
+
+@dataclass(frozen=True)
+class Edge:
+    """Stolen money that moved along one transfer."""
+    ref: str
+    at: datetime
+    source: str
+    target: str
+    amount: int   # the whole transfer
+    stolen: int   # the stolen part of it
+
+
+@dataclass
+class Trace:
+    total: int = 0
+    held: dict[str, int] = field(default_factory=dict)   # stolen money in accounts we can name
+    edges: list[Edge] = field(default_factory=list)
+    lost: int = 0        # taken out as cash
+    returned: int = 0    # back in the victim's own account
+    unseen: int = 0      # went on to accounts we cannot see
+
+    def refs_into(self, account: str) -> list[str]:
+        """The transfers that brought stolen money to this account: the proof for a freeze."""
+        return [e.ref for e in self.edges if e.target == account]
+
+
+def merge(transfers: Iterable[Transfer]) -> list[Transfer]:
+    """The same transfer is seen from both accounts. Keep the record that names more sides."""
+    best: dict[str, Transfer] = {}
+    for transfer in transfers:
+        known = best.get(transfer.ref)
+        if known is None or transfer.known_sides() > known.known_sides():
+            best[transfer.ref] = transfer
+    return list(best.values())
+
+
+def trace(transfers: Iterable[Transfer], disputed: Iterable[str]) -> Trace:
+    """Where is the money of the disputed transfers now, and how did it get there?"""
+    records = merge(transfers)
+    stolen_refs = set(disputed)
+    victims = {t.source for t in records if t.ref in stolen_refs}
+    held: dict[str, int] = defaultdict(int)
+    result = Trace()
+
+    by_time: dict[datetime, list[Transfer]] = defaultdict(list)
+    for transfer in records:
+        by_time[transfer.at].append(transfer)
+
+    for moment in sorted(by_time):
+        for transfer in _in_causal_order(by_time[moment], held, victims, stolen_refs):
+            if transfer.ref in stolen_refs:
+                moved = transfer.amount
+                result.total += moved
+            elif is_end(transfer.source) or transfer.source in victims:
+                continue  # money never comes back out of an end point as stolen money
+            else:
+                moved = min(held[transfer.source], transfer.amount)
+                held[transfer.source] -= moved
+            if moved:
+                held[transfer.target] += moved
+                result.edges.append(
+                    Edge(transfer.ref, transfer.at, transfer.source, transfer.target, transfer.amount, moved)
+                )
+
+    result.lost = held.pop(CASH, 0)
+    result.returned = sum(held.pop(victim, 0) for victim in victims)
+    result.unseen = sum(amount for account, amount in held.items() if is_end(account))
+    result.held = {a: amount for a, amount in held.items() if amount and not is_end(a)}
+    return result
+
+
+def _in_causal_order(
+    group: list[Transfer], held: dict[str, int], victims: set[str], stolen_refs: set[str]
+) -> Iterable[Transfer]:
+    """Transfers of one minute: the city's ids are not in time order, so order them by cause.
+
+    A transfer waits for the others of that minute that pay into its source account. A loop has
+    no first transfer, so it starts where stolen money already lies, and then by id.
+    """
+    if len(group) == 1:
+        yield group[0]
+        return
+
+    def waits(transfer: Transfer) -> bool:
+        return not (transfer.ref in stolen_refs or is_end(transfer.source) or transfer.source in victims)
+
+    paid_by: dict[str, list[Transfer]] = defaultdict(list)
+    for transfer in group:
+        if waits(transfer):
+            paid_by[transfer.source].append(transfer)
+    blocked_by = {
+        t.ref: sum(other.target == t.source and other.ref != t.ref for other in group) if waits(t) else 0
+        for t in group
+    }
+    left = {t.ref: t for t in group}
+    ready = [ref for ref, count in blocked_by.items() if count == 0]
+    heapq.heapify(ready)
+
+    while left:
+        if ready:
+            ref = heapq.heappop(ready)
+            if ref not in left:
+                continue
+        else:
+            ref = min(left, key=lambda r: (held[left[r].source] == 0, r))
+        transfer = left.pop(ref)
+        yield transfer  # the caller moves the money before we go on
+        for follower in paid_by.get(transfer.target, []):
+            if follower.ref in left:
+                blocked_by[follower.ref] -= 1
+                if blocked_by[follower.ref] == 0:
+                    heapq.heappush(ready, follower.ref)

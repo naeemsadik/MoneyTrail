@@ -1,0 +1,60 @@
+# Used as it is by Coolify. docker-compose.override.yml adds local ports.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: golden
+      POSTGRES_DB: golden
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U golden -d golden"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://golden:${POSTGRES_PASSWORD}@db:5432/golden
+      # An entry with an empty url or key is switched off.
+      CITY_CONNECTIONS: >-
+        [{"name":"test-runner","url":"${TEST_RUNNER_URL:-}","key":"${TEST_RUNNER_KEY:-}"},
+         {"name":"evaluator","url":"${EVALUATOR_URL:-}","key":"${EVALUATOR_KEY:-}"}]
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_FAST: ${LLM_FAST:-gpt-5.4-mini}
+      LLM_STRONG: ${LLM_STRONG:-gpt-5.4-mini}
+      PRIVACY_SECRET: ${PRIVACY_SECRET:?set PRIVACY_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      BCB_EMAIL: ${BCB_EMAIL:-}
+      BCB_PASSWORD: ${BCB_PASSWORD:-}
+      NEON_EMAIL: ${NEON_EMAIL:-}
+      NEON_PASSWORD: ${NEON_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # LangSmith would send case data to a third party, so tracing is off.
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+
+volumes:
+  db-data:

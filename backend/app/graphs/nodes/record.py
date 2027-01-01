@@ -1,0 +1,126 @@
+"""Last node of a tick: write down what we now know, what we decided, and why. One transaction."""
+from langgraph.runtime import Runtime
+from psycopg import AsyncConnection
+from psycopg.types.json import Jsonb
+
+from app.core.ids import bank_of
+from app.graphs.context import Context
+from app.graphs.nodes.closing import secured
+from app.graphs.nodes.state import Tick
+from app.store import db
+from app.store.records import step
+
+VERDICTS = {"theft": "We think this was a theft", "unsure": "We are not sure yet", "not_theft": "We think this was not a theft",
+            "honest": "The money looks honest", "stolen": "The money does not look honest",
+            "unclear": "It is not clear where the money came from"}
+
+
+async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
+    run, case, amounts = runtime.context.run, state["case"], dict(state["closing"])
+    texts, old = amounts.pop("texts", None), case["summary"]
+    decided = {d["account_id"] + (f":{d['freeze_id']}" if case["kind"] == "UNFREEZE" else ""):
+               f"{d['row']}|{(d['rule'] or {}).get('doc_id')}|{d['freeze_id']}" for d in state["decisions"]}
+    summary = {**old, "amounts": amounts, "decided": decided}
+    if texts:
+        summary["closing_texts"] = texts
+    refs = [t["ref"] for t in state["disputed"]]
+    banks = {case["bank"], *(state.get("trace") or {}).get("banks", []), *(bank_of(t["from_account"]) for t in state["disputed"])}
+    all_signals = [s | {"account_id": a} for a, group in state["signals"].items() for s in group]
+
+    async with db.tx() as conn:
+        for note in state["notes"]:
+            await step(conn, run.uid, case["case_uid"], run.now(), note["type"], note["title"],
+                       result=note.get("result"), reason=note.get("reason"))
+        if refs and not case["disputed"]:
+            await step(conn, run.uid, case["case_uid"], run.now(), "TRANSFER_FOUND", "The disputed payment is clear",
+                       result=", ".join(refs), reason=f"Found by {state['how_found']}.", evidence=refs)
+        await _trace_step(conn, run, case, state, amounts)
+        if state["assessed"]:
+            await _verdict_step(conn, run, case, state)
+        await _decision_steps(conn, run, case, state, old.get("decided") or {}, decided)
+        await conn.execute(
+            "UPDATE cases SET disputed = %s, verdict = %s, signals = %s, trace = %s, facts_hash = %s, summary = %s,"
+            " status = CASE WHEN status = 'CLOSED' THEN status ELSE %s END,"
+            " tick_thread = NULL, failures = 0 WHERE case_uid = %s",
+            (refs or case["disputed"], Jsonb(state["verdict"]), Jsonb(all_signals), Jsonb(state.get("trace")),
+             state.get("facts_hash"), Jsonb(summary), "SECURED" if secured(amounts) else "OPEN", case["case_uid"]))
+        for bank in filter(None, banks):
+            await conn.execute("INSERT INTO case_banks VALUES (%s, %s) ON CONFLICT DO NOTHING", (case["case_uid"], bank))
+        await _links(conn, run, case, state)
+        if state["facts_hash"] == "" and state["disputed"] and run.minutes_left() > 1:
+            await conn.execute("INSERT INTO timers (case_uid, run_uid, purpose, due_at) VALUES (%s, %s, 'assess again', %s)"
+                               " ON CONFLICT (case_uid, purpose) DO UPDATE SET due_at = excluded.due_at",
+                               (case["case_uid"], run.uid, run.now()))
+        if state["assessed"] and case["kind"] == "UNFREEZE":
+            # The theft case that holds the freeze must hear what the owner said.
+            await conn.execute("UPDATE cases SET dirty = true WHERE run_uid = %s AND kind = 'THEFT' AND status <> 'CLOSED'"
+                               " AND jsonb_exists(trace->'accounts', %s)", (run.uid, case["subject_account"]))
+    return Tick()
+
+
+async def _trace_step(conn: AsyncConnection, run, case: dict, state: Tick, amounts: dict) -> None:
+    trace = state.get("trace")
+    before = {e["ref"] for e in (case["trace"] or {}).get("edges", [])}
+    if not trace or not trace["edges"] or {e["ref"] for e in trace["edges"]} == before:
+        return
+    new = [e for e in trace["edges"] if e["ref"] not in before]
+    places = [f"{amount:,} Tk in {account}" for account, amount in trace["held"].items()]
+    places += [f"{amounts['lost']:,} Tk taken as cash"] if amounts["lost"] else []
+    places += [f"{amounts['returned']:,} Tk back with the owner"] if amounts["returned"] else []
+    places += [f"{amounts['unseen']:,} Tk beyond what we can see"] if amounts["unseen"] else []
+    await step(conn, run.uid, case["case_uid"], run.now(), "TRACE", "Followed the money", result="; ".join(places),
+               reason="Where stolen and own money mix, we assume that the stolen money leaves first.",
+               evidence=[e["ref"] for e in new],
+               unknowns=["The trail ends at a bank that is not connected"] if amounts["unseen"] else [],
+               detail={"edges": new})
+
+
+async def _verdict_step(conn: AsyncConnection, run, case: dict, state: Tick) -> None:
+    """The model's own words go into `private`: they may name people, so only the caller's bank reads them."""
+    verdict = state["verdict"]
+    label = verdict.get("case_verdict") or verdict.get("money_is")
+    evidence = list(dict.fromkeys(i for r in verdict["reasons"] for i in r["evidence_ids"]))
+    used = verdict.get("officer_corrections_used") or []
+    offered = {c["id"] for c in state["corrections"]}
+    used = [n for n in used if n in offered]
+    await step(conn, run.uid, case["case_uid"], run.now(), "VERDICT", VERDICTS[label], result=label, evidence=evidence,
+               unknowns=verdict["unknowns"],
+               detail={"private": {k: verdict.get(k) for k in (
+                   "reasons", "accounts", "contradictions", "strongest_case_for_innocence",
+                   "strongest_case_against_release", "what_would_settle_it", "kind", "next_info")},
+                   "signs_of_theft": verdict.get("signs_of_theft"), "corrections_used": used,
+                   "signals": {a: [s for s in group if s["points_to"]] for a, group in state["signals"].items()}})
+
+
+async def _decision_steps(conn: AsyncConnection, run, case: dict, state: Tick, old: dict, new: dict) -> None:
+    """Only decisions that changed: the same line every minute would bury the ones that matter."""
+    for key, decision in zip(new, state["decisions"]):
+        if old.get(key) == new[key]:
+            continue
+        rule = decision["rule"] or {}
+        await step(
+            conn, run.uid, case["case_uid"], run.now(), "DECISION", f"{decision['account_id']}: {decision['act'].lower()}",
+            result=decision["row"], reason=decision["why"], account=decision["account_id"],
+            documents=[rule["doc_id"]] if rule else [], evidence=decision["evidence"],
+            detail={"certainty": decision["certainty"], "amount": decision["amount"], "missing": decision["missing"],
+                    "rejected": decision["rejected"],
+                    "rule": {k: rule.get(k) for k in ("doc_id", "situation", "quote", "effect")} if rule else None})
+
+
+async def _links(conn: AsyncConnection, run, case: dict, state: Tick) -> None:
+    """Cases whose money reached the same account belong together, but stay separate cases."""
+    mine = set((state.get("trace") or {}).get("accounts", []))
+    for other in state["others"]:
+        theirs = set((other["trace"] or {}).get("accounts") or []) | {other["subject_account"]} - {None}
+        for account_id in sorted(mine & theirs):
+            first, second = sorted((case["case_uid"], other["case_uid"]))
+            made = await conn.execute(
+                "INSERT INTO case_links (run_uid, case_a, case_b, account_id) VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT DO NOTHING", (run.uid, first, second, account_id))
+            if made.rowcount:
+                for uid in (first, second):
+                    await step(conn, run.uid, uid, run.now(), "LINK", "Linked to another case", account=account_id,
+                               result=account_id, reason="Money from both cases reached the same account.",
+                               detail={"case": second if uid == first else first})
+                await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s AND status <> 'CLOSED'",
+                                   (other["case_uid"],))
