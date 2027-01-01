@@ -1,9 +1,9 @@
 // The admin panel, for the service's own team. It shows no customer names, messages or reasons.
 import { api, usePoll } from '../api'
+import type { Bank, Overview } from '../types'
 import { Badge, Button, Card, Empty, Loading, PageTitle, Problem, StatusBadge, clock, day, dollars, td, th, type Tone } from '../ui'
+import { CityView } from './Live'
 
-type Officer = { id: number; name: string; email: string; status: string; created_at: string }
-type Bank = { bank: string; name: string; status: string; cases: number; freezes: number; notices: number; officers: Officer[] }
 const STATUS: Record<string, [string, Tone]> = { APPROVED: ['Approved', 'safe'], PENDING: ['Waiting for approval', 'gold'], SUSPENDED: ['Suspended', 'lost'], NONE: ['Not signed up', 'plain'] }
 
 export function AdminBanks() {
@@ -37,18 +37,6 @@ export function AdminBanks() {
   )
 }
 
-type Overview = {
-  runs: { run_uid: string; run_id: string; connection: string; status: string; starts_at: string | null; ends_at: string | null; created_at: string; seconds_per_minute: number | null; messages: number; cases: number; closed: number; waiting_events: number; banks: string[] | null; cost_usd: number; city_now: string | null }[]
-  activity: { id: number; city_at: string; type: string; bank: string | null; title: string; result: string | null; city_case_id: string | null; run_id: string; customer_bank: string }[]
-  failures: { id: number; source: string; code: string; message: string; settled: string | null; at: string; run_id: string | null; city_case_id: string | null }[]
-  refusals: { id: number; type: string; target: string; error: string; basis: string | null; city_at: string; run_id: string; city_case_id: string | null }[]
-  cost: {
-    total: { usd: number; calls: number; failed: number; price_missing: number; input_tokens: number; cached_tokens: number; output_tokens: number }
-    purposes: { purpose: string; model: string; calls: number; failed: number; usd: number | null; avg_ms: number }[]
-    cases: { case_uid: string; city_case_id: string | null; kind: string; outcome: string | null; status: string; bank: string; run_id: string; calls: number; usd: number | null }[]
-    outside: { library: number; questions: number }
-  }
-}
 const useOverview = () => usePoll<Overview>('/admin/overview')
 
 export function AdminActivity() {
@@ -59,6 +47,7 @@ export function AdminActivity() {
       <Problem error={error} />
       {!data ? <Card><Loading /></Card> : (
         <div className="space-y-4">
+          <CityView data={data} />
           <Card title="Runs">{!data.runs.length ? <Empty>No run yet. Start one in the Test Runner.</Empty> : (
             <table className="w-full"><thead className="border-b border-line"><tr>{['Run', 'Status', 'City time', 'Banks connected', 'Messages', 'Cases closed', 'AI cost'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-line">{data.runs.slice(0, 12).map((r) => (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, type ApiError } from '../api'
 import type { Me } from '../types'
-import { Button, Field, inputStyle } from '../ui'
+import { Button, Field, Mark, inputStyle } from '../ui'
 
 const BANKS = { BCB: 'Byte City Bank', DOEL: 'Doel Wallet', NEON: 'Neon Bank', OHB: 'Old Harbour Bank', SKY: 'Skyline Bank' }
 
@@ -24,13 +24,14 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   }
 
   return (
-    <main className="mx-auto grid min-h-screen max-w-5xl items-center gap-12 px-6 py-10 md:grid-cols-2">
-      <div>
-        <p className="text-lg font-semibold text-brand">Golden Hour</p>
-        <h1 className="mt-3 text-4xl leading-tight font-semibold tracking-tight">Stop stolen money before it becomes cash.</h1>
-        <p className="mt-4 max-w-md text-soft">One service for the five banks of Byte City. It follows stolen money from bank to bank, asks the right bank to freeze it, and writes down every reason.</p>
+    <main className="grid min-h-dvh md:grid-cols-2">
+      <div className="flex flex-col justify-center bg-ink px-8 py-12 text-white lg:px-16">
+        <p className="flex items-center gap-2 text-lg font-semibold"><Mark />Golden Hour</p>
+        <h1 className="mt-6 max-w-lg text-4xl leading-tight font-semibold tracking-tight">Stop stolen money before it becomes cash.</h1>
+        <p className="mt-4 max-w-md text-white/75">One service for the five banks of Byte City. It follows stolen money from bank to bank, asks the right bank to freeze it, and writes down every reason.</p>
       </div>
-      <form onSubmit={send} className="space-y-4 rounded-xl border border-line bg-white p-6">
+      <div className="flex items-center justify-center px-6 py-12">
+      <form onSubmit={send} className="w-full max-w-md space-y-4 rounded-xl border border-line bg-white p-7 shadow-xs">
         <h2 className="text-lg font-semibold">{signingUp ? 'Sign up as a fraud officer' : 'Sign in'}</h2>
         {signingUp && (
           <>
@@ -52,6 +53,7 @@ export function SignIn({ onDone }: { onDone: (me: Me) => void }) {
           </button>
         </div>
       </form>
+      </div>
     </main>
   )
 }

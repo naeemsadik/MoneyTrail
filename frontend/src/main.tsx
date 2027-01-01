@@ -1,22 +1,23 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api'
 import './index.css'
 import { AdminActivity, AdminBanks, AdminCost, AdminFailures } from './pages/Admin'
 import { Corrections, Documents, Freezes, Messages, Notices } from './pages/BankPages'
 import { Case } from './pages/Case'
 import { Cases } from './pages/Cases'
+import { Live } from './pages/Live'
 import { SignIn } from './pages/SignIn'
 import type { Me } from './types'
-import { Button } from './ui'
+import { Button, Mark } from './ui'
 
 const BANK: [string, string, React.ReactNode][] = [
   ['/', 'Cases', <Cases />], ['/freezes', 'Freezes', <Freezes />], ['/messages', 'Questions', <Messages />],
   ['/notices', 'Notices', <Notices />], ['/documents', 'Documents', <Documents />], ['/corrections', 'Corrections', <Corrections />],
 ]
 const ADMIN: [string, string, React.ReactNode][] = [
-  ['/', 'Activity', <AdminActivity />], ['/banks', 'Banks', <AdminBanks />], ['/failures', 'Failures', <AdminFailures />], ['/cost', 'AI cost', <AdminCost />],
+  ['/', 'Activity', <AdminActivity />], ['/live', 'Live city', <Live />], ['/banks', 'Banks', <AdminBanks />], ['/failures', 'Failures', <AdminFailures />], ['/cost', 'AI cost', <AdminCost />],
 ]
 
 function Waiting({ me }: { me: Me }) {
@@ -31,6 +32,7 @@ function Waiting({ me }: { me: Me }) {
 
 function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
+  const { pathname } = useLocation()
   // Asked again and again, so an approval or a suspension shows without a new sign-in.
   useEffect(() => {
     const check = () => api<Me>('/auth/me').then(setMe).catch((e) => e.status === 401 && setMe(null))
@@ -40,19 +42,20 @@ function App() {
   }, [])
   if (me === undefined) return null
   if (me === null) return <SignIn onDone={setMe} />
+  if (me.role === 'ADMIN' && pathname.replace(/\/$/, '') === '/live') return <Live />   // the office display has no menu
   const pages = me.role === 'ADMIN' ? ADMIN : BANK
   return (
     <>
-      <header className="border-b border-line bg-white">
+      <header className="sticky top-0 z-20 border-b border-line bg-white">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-x-6 px-5">
-          <span className="py-3 font-semibold text-brand">Golden Hour</span>
-          {me.access === 'OPEN' && <nav className="flex gap-1">{pages.map(([path, name]) => (
+          <span className="flex items-center gap-2 py-3 font-semibold"><Mark />Golden Hour</span>
+          {me.access === 'OPEN' && <nav className="flex flex-wrap gap-1">{pages.map(([path, name]) => (
             <NavLink key={path} to={path} end={path === '/'} className={({ isActive }) => `border-b-2 px-2.5 py-3 text-sm font-medium ${isActive ? 'border-brand text-ink' : 'border-transparent text-soft hover:text-ink'}`}>{name}</NavLink>))}</nav>}
           <div className="ml-auto flex items-center gap-3 text-sm"><span>{me.bank_name ?? 'Service admin'} <span className="text-soft">{me.role === 'OFFICER' && me.name}</span></span>
             <Button onClick={() => api('/auth/logout', 'POST', {}).finally(() => setMe(null))}>Sign out</Button></div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1320px] px-5 py-5">
+      <main className="mx-auto max-w-[1320px] px-5 py-6">
         {me.access !== 'OPEN' ? <Waiting me={me} /> : (
           <Routes>
             {pages.map(([path, , page]) => <Route key={path} path={path} element={page} />)}

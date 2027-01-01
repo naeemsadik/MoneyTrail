@@ -21,7 +21,7 @@ const TONES = {
 export type Tone = keyof typeof TONES
 
 export function Badge({ tone = 'plain', children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
-  return <span title={title} className={`inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap ${TONES[tone]}`}>{children}</span>
+  return <span title={title} className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${TONES[tone]}`}>{children}</span>
 }
 
 const OUTCOMES: Record<string, [string, Tone]> = {
@@ -39,9 +39,9 @@ export function StatusBadge({ status, outcome }: { status: string; outcome: stri
 
 export function Card({ title, side, children, className = '' }: { title?: ReactNode; side?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-lg border border-line bg-white ${className}`}>
+    <section className={`overflow-x-auto rounded-xl border border-line bg-white shadow-xs ${className}`}>
       {title && (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <h2 className="text-sm font-semibold">{title}</h2>
           {side}
         </header>
@@ -70,7 +70,7 @@ export function Loading() {
 export function PageTitle({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       {children}
     </div>
   )
@@ -78,17 +78,22 @@ export function PageTitle({ title, children }: { title: string; children?: React
 
 export function Button({ children, kind = 'plain', ...rest }: { kind?: 'plain' | 'main' | 'danger' } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const look = {
-    plain: 'border border-line bg-white hover:bg-paper', main: 'bg-brand text-white hover:bg-brand/90',
+    plain: 'border border-line bg-white hover:bg-paper', main: 'bg-brand text-white shadow-xs hover:bg-brand/90',
     danger: 'border border-lost/30 bg-white text-lost hover:bg-lost/5',
   }[kind]
-  return <button {...rest} className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${look}`}>{children}</button>
+  return <button {...rest} className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${look}`}>{children}</button>
 }
 
-export const inputStyle = 'w-full rounded-md border border-line bg-white px-3 py-2 text-sm placeholder:text-soft/70'
+export const inputStyle = 'w-full rounded-md border border-line bg-white px-3 py-2 text-sm transition-colors placeholder:text-soft/70 hover:border-soft/50'
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1 text-sm font-medium">{label}{children}</label>
 }
 
-export const th = 'px-4 py-2 text-left text-xs font-semibold text-soft'
+export const th = 'bg-paper/70 px-4 py-2.5 text-left text-xs font-semibold text-soft'
 export const td = 'px-4 py-2.5 align-top text-sm'
+
+/** The clock of the tab icon. */
+export const Mark = () => (
+  <svg viewBox="0 0 32 32" className="size-6" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0f2a3d" /><rect x="1" y="1" width="30" height="30" rx="7" fill="none" stroke="#fff" strokeOpacity="0.3" strokeWidth="2" /><path d="M16 7v9l6 4" stroke="#f2b84b" strokeWidth="3" fill="none" strokeLinecap="round" /></svg>
+)
