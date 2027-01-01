@@ -46,6 +46,7 @@ async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
              state.get("facts_hash"), Jsonb(summary), "SECURED" if secured(amounts) else "OPEN", case["case_uid"]))
         for bank in filter(None, banks):
             await conn.execute("INSERT INTO case_banks VALUES (%s, %s) ON CONFLICT DO NOTHING", (case["case_uid"], bank))
+        await _remember_accounts(conn, run, state)
         await _links(conn, run, case, state)
         if state["facts_hash"] == "" and state["disputed"] and run.minutes_left() > 1:
             await conn.execute("INSERT INTO timers (case_uid, run_uid, purpose, due_at) VALUES (%s, %s, 'assess again', %s)"
@@ -105,6 +106,16 @@ async def _decision_steps(conn: AsyncConnection, run, case: dict, state: Tick, o
             detail={"certainty": decision["certainty"], "amount": decision["amount"], "missing": decision["missing"],
                     "rejected": decision["rejected"],
                     "rule": {k: rule.get(k) for k in ("doc_id", "situation", "quote", "effect")} if rule else None})
+
+
+async def _remember_accounts(conn: AsyncConnection, run, state: Tick) -> None:
+    """What each bank told us about its accounts. The portal shows it to that bank only."""
+    victim = (state.get("victim") or {}).get("account")
+    for account in [*state["accounts"].values(), *([victim] if victim else [])]:
+        kept = {k: account.get(k) for k in ("account_id", "bank", "view", "type", "opened", "owner", "balance", "sim_changed")}
+        await conn.execute("INSERT INTO lookups (run_uid, account_id, data, city_at) VALUES (%s, %s, %s, %s)"
+                           " ON CONFLICT (run_uid, account_id) DO UPDATE SET data = excluded.data, city_at = excluded.city_at",
+                           (run.uid, account["account_id"], Jsonb(kept), run.now()))
 
 
 async def _links(conn: AsyncConnection, run, case: dict, state: Tick) -> None:

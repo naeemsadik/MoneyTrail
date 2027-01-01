@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, "Noto Sans Bengali", "Nirmala UI", sans-serif;
+  --color-ink: #0f2a3d;
+  --color-soft: #51687a;
+  --color-line: #dde5ea;
+  --color-paper: #f4f7f8;
+  --color-brand: #0d6e74;
+  --color-gold: #b97809;
+  --color-safe: #17784c;
+  --color-lost: #b3322e;
+  --color-hidden: #72808c;
+}
+
+body { background: var(--color-paper); color: var(--color-ink); font-variant-numeric: tabular-nums; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }

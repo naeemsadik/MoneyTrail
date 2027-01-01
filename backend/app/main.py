@@ -5,7 +5,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app.api import events
+from app.api import admin, auth, events, portal
 from app.privacy import setup_logging
 from app.runtime.engine import Engine
 from app.store import db
@@ -17,6 +17,7 @@ log = logging.getLogger("main")
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.open_pool()
+    await auth.seed()
     app.state.engine = Engine()
     await app.state.engine.start()
     log.info("ready")
@@ -27,7 +28,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Golden Hour", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
               redirect_slashes=False)
-app.include_router(events.router)
+for part in (events, auth, portal, admin):
+    app.include_router(part.router)
 
 
 @app.get("/health")
