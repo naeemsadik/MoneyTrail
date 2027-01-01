@@ -1,5 +1,6 @@
 // The admin panel, for the service's own team. It shows no customer names, messages or reasons.
-import { api, usePoll } from '../api'
+import { useCallback, useEffect, useState } from 'react'
+import { api, usePoll, type ApiError } from '../api'
 import { Badge, Button, Card, Empty, Loading, PageTitle, Problem, StatusBadge, clock, day, dollars, td, th, type Tone } from '../ui'
 
 type Officer = { id: number; name: string; email: string; status: string; created_at: string }
@@ -129,6 +130,42 @@ export function AdminCost() {
             </Card>
           </div>
         </div>)}
+    </>
+  )
+}
+
+type Place = { name: string; what: string; lines: number; phones: number; codes: number; keys: number; found_in: string[] }
+type Search = { places: Place[]; tokens: { in_use: number; left_over: number }; clean: boolean }
+
+const Count = ({ n }: { n: number }) => <span className={n ? 'font-semibold text-lost' : 'text-safe'}>{n.toLocaleString('en-US')}</span>
+
+/** Searches the service's own log and database for private data. It starts on opening the page, and again on the button. */
+export function AdminPrivate() {
+  const [found, setFound] = useState<Search | null>(null)
+  const [at, setAt] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ApiError | null>(null)
+  const search = useCallback(() => {
+    setBusy(true); setError(null)
+    api<Search>('/admin/private-data').then((r) => { setFound(r); setAt(new Date().toISOString()) }).catch(setError).finally(() => setBusy(false))
+  }, [])
+  useEffect(search, [search])
+  return (
+    <>
+      <PageTitle title="Private logs"><Button kind="main" onClick={search} disabled={busy}>{busy ? 'Searching' : 'Search again'}</Button></PageTitle>
+      <p className="mb-4 max-w-3xl text-sm text-soft">Phone numbers, one-time codes, bank tokens and our own keys must never be written down. This searches every line and every row for them, and shows only how many it found, never the text.</p>
+      <Problem error={error} />
+      <Card title={!found ? 'Searching' : found.clean ? <Badge tone="safe">Nothing private found</Badge> : <Badge tone="lost">Something was found</Badge>} side={at && <span className="text-xs text-soft">Searched {day(at)}, city time</span>}>
+        {!found ? <Loading /> : (
+          <div className="overflow-x-auto"><table className="w-full"><thead className="border-b border-line"><tr>{['Where', 'Searched', 'Phone numbers', 'Tokens and codes', 'Our keys and passwords', 'Found in'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <tbody className="divide-y divide-line">{found.places.map((p) => (
+              <tr key={p.name}><td className={`${td} font-semibold`}>{p.name}</td><td className={`${td} text-soft`}>{p.lines.toLocaleString('en-US')} {p.what}</td>
+                <td className={td}><Count n={p.phones} /></td><td className={td}><Count n={p.codes} /></td><td className={td}><Count n={p.keys} /></td>
+                <td className={`${td} text-soft`}>{p.found_in.length ? `table ${p.found_in.join(', ')}` : ''}</td></tr>))}
+              <tr><td className={`${td} font-semibold`}>Bank tokens</td><td className={`${td} text-soft`} colSpan={5}>{found.tokens.in_use} in use by runs that are going on. <Count n={found.tokens.left_over} /> left over from runs that have ended.</td></tr>
+            </tbody></table></div>)}
+      </Card>
+      <p className="mt-3 max-w-3xl text-xs text-soft">Before each search it must find planted examples, so a zero means that it looked. The logs of the web server and of the database are outside this page: <code>scripts/check_private_logs.sh</code> searches those as well.</p>
     </>
   )
 }

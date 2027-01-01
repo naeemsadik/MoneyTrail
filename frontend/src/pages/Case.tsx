@@ -1,28 +1,15 @@
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { usePoll } from '../api'
+import { CorrectCard } from '../components/Correct'
+import { MoneyBar } from '../components/MoneyBar'
 import { MoneyMap } from '../components/MoneyMap'
 import { Timeline } from '../components/Timeline'
-import type { Amounts, CaseDetail } from '../types'
-import { Badge, Card, Empty, Loading, Problem, StatusBadge, clock, dollars, taka } from '../ui'
-
-const FIGURES: [keyof Amounts, string, string][] = [
-  ['stolen', 'Disputed', 'text-ink'], ['frozen', 'Frozen for good', 'text-safe'], ['temporary', 'Frozen for now', 'text-gold'],
-  ['lost', 'Taken as cash', 'text-lost'], ['moving', 'Can still move', 'text-lost'], ['unseen', 'Beyond our view', 'text-hidden'], ['returned', 'Came back', 'text-safe'],
-]
-
-function Figures({ amounts }: { amounts: Amounts }) {
-  const shown = FIGURES.filter(([key]) => key === 'stolen' || key === 'frozen' || amounts[key])
-  return (
-    <dl className="flex flex-wrap gap-x-8 gap-y-3">
-      {shown.map(([key, name, colour]) => (
-        <div key={key}><dt className="text-xs text-soft">{name}</dt><dd className={`text-lg font-semibold ${colour}`}>{taka(amounts[key])}</dd></div>
-      ))}
-    </dl>
-  )
-}
+import type { CaseDetail } from '../types'
+import { Badge, Card, Loading, Problem, StatusBadge, clock, dollars, taka } from '../ui'
 
 export function Case() {
   const { id = '' } = useParams()
+  const startOpen = useSearchParams()[0].has('correct')
   const { data: c, error, reload } = usePoll<CaseDetail>(`/bank/cases/${encodeURIComponent(id)}`)
   if (!c) return <>{error ? <Problem error={error} /> : <Card><Loading /></Card>}</>
   return (
@@ -31,22 +18,23 @@ export function Case() {
       <div>
         <Link to="/" className="text-sm text-brand hover:underline">All cases</Link>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-semibold tracking-tight">Case {c.city_case_id ?? '(being opened)'}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Case {c.city_case_id ?? '(being opened)'}</h1>
           <StatusBadge status={c.status} outcome={c.outcome} />
           {c.urgent && <Badge tone="lost">Urgent</Badge>}{c.unsure && <Badge tone="gold">Unsure</Badge>}
           <span className="ml-auto text-sm text-soft">{c.run_id}{c.city_now && `, city time ${clock(c.city_now)}`} · opened {clock(c.opened_at)}{c.closed_at && `, closed ${clock(c.closed_at)}`} · AI cost {dollars(c.cost_usd, c.cost_missing)}</span>
         </div>
       </div>
       <Card>
-        <div className="space-y-4 p-4">
-          <p className="max-w-4xl text-lg leading-snug">{c.sentence}</p>
-          {!!c.amounts?.stolen && <Figures amounts={c.amounts} />}
+        <div className="space-y-4 p-5">
+          <p className="max-w-4xl text-lg leading-snug text-pretty">{c.sentence}</p>
+          {!!c.amounts?.stolen && <MoneyBar amounts={c.amounts} noTheft={c.verdict === 'not_theft'} />}
         </div>
         {!!c.money_map.nodes.length && <div className="border-t border-line"><MoneyMap {...c.money_map} /></div>}
       </Card>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <Card title="What happened, step by step">{c.steps.length ? <Timeline found={c} reload={reload} /> : <Empty>Nothing yet.</Empty>}</Card>
+        <Timeline key={c.case_uid} found={c} reload={reload} />
         <div className="space-y-4">
+          <CorrectCard key={c.case_uid} found={c} reload={reload} startOpen={startOpen} />
           <Card title="Customer">
             <div className="space-y-3 p-4 text-sm">
               {c.customer ? (
@@ -59,16 +47,15 @@ export function Case() {
               ) : <p className="text-soft">A customer of {c.customer_bank}. Their name, messages and files are shown only to their own bank.</p>}
             </div>
           </Card>
-          {!!c.links.length && (
-            <Card title="Linked cases">
+          <Card title="Linked cases" side={!!c.links.length && <Badge tone="brand">{c.links.length}</Badge>}>
+            {!c.links.length ? <p className="p-4 text-sm text-soft">None so far. A link appears by itself when another case follows money to the same account, or is about the same freeze.</p> : (
               <ul className="divide-y divide-line text-sm">{c.links.map((l, i) => (
                 <li key={i} className="px-4 py-2.5">
                   {l.case_uid ? <Link to={`/cases/${encodeURIComponent(l.case_uid)}`} className="font-semibold text-brand hover:underline">{l.kind === 'UNFREEZE' ? 'Unfreeze request' : 'Case'} {l.city_case_id}</Link> : <span>A case at {l.customer_bank}</span>}
                   <p className="text-soft">{l.account_id ? `Money from both reached ${l.account_id}.` : 'Both are about the same theft or freeze.'}</p>
                 </li>))}
-              </ul>
-            </Card>
-          )}
+              </ul>)}
+          </Card>
           {!!c.freezes.length && (
             <Card title="Freezes">
               <ul className="divide-y divide-line text-sm">{c.freezes.map((f) => (

@@ -50,10 +50,10 @@ async def correct(case_uid: str, body: Correction, user: dict = Depends(officer)
     """An officer says that a decision was wrong, and why. Later similar cases at this bank get to hear it."""
     found = await db.row(
         "SELECT c.verdict, c.signals, c.kind, s.type FROM cases c JOIN case_banks b USING (case_uid)"
-        " JOIN case_steps s ON s.case_uid = c.case_uid AND s.id = %s WHERE c.case_uid = %s AND b.bank = %s",
-        body.step_id, case_uid, user["bank"])
+        " JOIN case_steps s ON s.case_uid = c.case_uid AND s.id = %s WHERE c.case_uid = %s AND b.bank = %s"
+        " AND coalesce(s.bank, c.bank) = b.bank", body.step_id, case_uid, user["bank"])   # another bank's decision is theirs to judge
     if found is None:
-        raise HTTPException(404, "Your bank has no such case.")
+        raise HTTPException(404, "Your bank has no such decision.")
     if found["type"] not in ("VERDICT", "DECISION"):
         raise HTTPException(422, "Only a verdict or a decision can be corrected.")
     own = [s for s in found["signals"] or [] if s.get("points_to")]
@@ -69,8 +69,10 @@ async def corrections(user: dict = Depends(officer)) -> dict:
     """Each correction, and the later cases in which it was used."""
     found = await db.rows(
         "SELECT k.id, k.case_uid, k.case_kind, k.text, k.author, k.created_at, c.city_case_id, r.run_id,"
-        " (SELECT coalesce(jsonb_agg(DISTINCT s.case_uid), '[]') FROM case_steps s JOIN case_banks b USING (case_uid)"
-        "   WHERE s.type = 'VERDICT' AND b.bank = k.bank AND s.detail->'corrections_used' @> to_jsonb(k.id)) AS used_in"
+        " (SELECT coalesce(jsonb_agg(jsonb_build_object('case_uid', u.case_uid, 'name', concat_ws(' ', u.run_id, u.city_case_id))"
+        "   ORDER BY u.created_at DESC), '[]') FROM (SELECT DISTINCT o.case_uid, o.city_case_id, o.created_at, q.run_id"
+        "   FROM case_steps s JOIN case_banks b USING (case_uid) JOIN cases o USING (case_uid) JOIN runs q ON q.run_uid = o.run_uid"
+        "   WHERE s.type = 'VERDICT' AND b.bank = k.bank AND s.detail->'corrections_used' @> to_jsonb(k.id)) u) AS used_in"
         " FROM corrections k JOIN cases c USING (case_uid) JOIN runs r USING (run_uid) WHERE k.bank = %s ORDER BY k.id DESC",
         user["bank"])
     return {"corrections": [f | {"created_at": f["created_at"].isoformat()} for f in found]}

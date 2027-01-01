@@ -59,3 +59,8 @@ Short notes on choices that were not in the plan, in the order we made them.
 - **A final no is asked only once.** If a request can no longer finish before the run ends, or the city says that it is
   wrong, the same request is not planned again. Only "the bank is down" is worth another try.
 - **The first request opens the case in the city**, and the others of that case wait for it.
+- **The admin can search for private data in the portal.** Only counts and table names come back, never the text that was found.
+  The search first has to find planted examples. It cannot read the logs of the other containers, and the page says so.
+- **Only a bank's own verdicts and decisions can be corrected**, also after the case is closed.
+- **Almost nothing moves in the portal.** Buttons answer a press and an opened form fades in. Tables, figures and the money
+  map never move, because people read them under pressure.

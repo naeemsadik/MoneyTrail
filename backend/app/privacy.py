@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import logging
 import re
+from collections import deque
 from typing import Any
 
 from app.config import settings
@@ -14,7 +15,7 @@ from app.config import settings
 # Bangla digits map one to one onto ASCII digits, so positions in the text do not move.
 _BANGLA = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 _GAP = r"[\s\-.()]{0,2}"
-_PHONE = re.compile(
+PHONE = re.compile(
     r"(?<![0-9A-Za-z])"
     r"(?:(?:\+|00)?88" + _GAP + r")?"
     r"(?:"
@@ -53,7 +54,7 @@ def _mask(match: re.Match) -> str:
 def redact_text(text: str) -> str:
     plain = text.translate(_BANGLA)
     parts, end = [], 0
-    for match in _PHONE.finditer(plain):
+    for match in PHONE.finditer(plain):
         parts += [text[end:match.start()], _mask(match)]
         end = match.end()
     return "".join(parts) + text[end:]
@@ -81,8 +82,17 @@ class RedactingFormatter(logging.Formatter):
         return redact_text(super().format(record))
 
 
+KEPT_LOG: deque[str] = deque(maxlen=20_000)   # our last log lines, exactly as written: the admin can have them searched
+
+
+class KeepingHandler(logging.StreamHandler):
+    def emit(self, record: logging.LogRecord) -> None:
+        KEPT_LOG.append(self.format(record))
+        super().emit(record)
+
+
 def setup_logging() -> None:
-    handler = logging.StreamHandler()
+    handler = KeepingHandler()
     handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
     root = logging.getLogger()
     root.handlers[:] = [handler]
