@@ -56,7 +56,8 @@ class Assessment(BaseModel):
         description="Transfer ids of more payments out of the caller's account tonight that clearly belong to the same "
                     "theft although they are not in disputed_transfers. Empty if the records or the story leave a doubt")
     look_up_accounts: list[str] = Field(description="Accounts whose records would settle the doubt")
-    officer_corrections_used: list[int]
+    officer_corrections_used: list[int] = Field(
+        description="Numbers of corrections that describe exactly the situation of this case. Often empty")
 
 
 class UnfreezeAssessment(BaseModel):

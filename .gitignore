@@ -4,6 +4,9 @@
 !/docs/DESIGN.md
 !/docs/API_FINDINGS.md
 !/docs/RULES_TABLE.md
+!/docs/DEPLOY.md
+!/docs/diagrams.md
+!/docs/reasoning.md
 
 .env
 *.pyc

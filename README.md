@@ -74,9 +74,17 @@ flowchart LR
 4. **Every action goes through the outbox**, so that a crash or a silent bank never leads to a second freeze.
 5. **Each step is written down** with its reason, evidence and document. The portal shows exactly those rows.
 
-The reasons behind this, and what we turned down, are in [docs/DESIGN.md](docs/DESIGN.md). What we found out about the
-city's API is in [docs/API_FINDINGS.md](docs/API_FINDINGS.md), smaller choices are in [docs/DECISIONS.md](docs/DECISIONS.md),
-and the banks' rules as the service uses them are in [docs/RULES_TABLE.md](docs/RULES_TABLE.md).
+Read more:
+
+| Document | What is in it |
+|---|---|
+| [docs/diagrams.md](docs/diagrams.md) | 18 diagrams: context, deployment, components, sequences, states, classes, database |
+| [docs/reasoning.md](docs/reasoning.md) | Every decision, the alternatives, and what would have happened with them. What fails, and what we would improve |
+| [docs/DESIGN.md](docs/DESIGN.md) | The same reasons on one page |
+| [docs/RULES_TABLE.md](docs/RULES_TABLE.md) | The banks' rules as the service uses them, each with its sentence |
+| [docs/API_FINDINGS.md](docs/API_FINDINGS.md) | What we found out about the city's API |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Smaller choices |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Deploying on Coolify, and testing what is deployed |
 
 ```
 backend/app/
