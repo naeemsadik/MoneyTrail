@@ -24,7 +24,7 @@ your backend's address and start a problem.
 | Stop, start again | `docker compose stop`, `docker compose start` |
 | Restart only the backend | `docker compose restart api` (nothing is lost: see [Recovery](#recovery)) |
 | Logs | `docker compose logs -f api` |
-| Tests | `docker compose exec api python -m pytest -q tests` (about four minutes, no keys needed) |
+| Tests | `docker compose exec api python -m pytest -q tests` (about five minutes, no keys needed) |
 | Read the bank documents again | `docker compose exec api python -m scripts.compile_library --again` |
 
 On the server, Coolify runs the same `docker-compose.yml` without the local override file. Its domain points to the
@@ -123,7 +123,7 @@ with plain texts made by code.
 
 | Task | Where | How to check |
 |---|---|---|
-| No private data in logs | `app/privacy.py`, `scripts/check_private_logs.sh` | After a run, `bash scripts/check_private_logs.sh` searches all container logs and the database for phone numbers, one-time codes, tokens and keys. It should find 0 |
+| No private data in logs | `app/privacy.py`, `scripts/check_private_logs.sh` | After a run, `bash scripts/check_private_logs.sh` searches all container logs, the database and the saved graph states for phone numbers, one-time codes, bank tokens, and our own keys and passwords. It first proves that it can find each of them, and then should find 0 |
 | Linked cases | Case page, "Linked cases" | Play a problem in which two thefts reach one account, or its owner asks for the money back. Both cases name each other |
 | Money map | Case page | Open any theft case. Accounts are grouped by bank, with amounts, times and what was frozen |
 | Officer corrections | "Mark as wrong" on a step, page "Corrections" | Mark a verdict as wrong and say why. The next similar case at that bank lists the correction it used |

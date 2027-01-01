@@ -372,6 +372,7 @@ equal marks.
 |---|---|
 | Clean only the logs | The number is still in the database, the prompts, the checkpoints and the error texts. One of them gets printed one day |
 | Remove them completely | We could not see that two victims were called from the same number |
+| Trust that it works | LangGraph saves its states as binary, where a simple search of the database finds nothing. So the check opens those too, and first proves that it can find a number, a code and a key |
 
 **Where:** `privacy.py`, `scripts/check_private_logs.sh`
 

@@ -48,7 +48,15 @@ Clean up afterwards: `docker rm -f byte-city`.
 
 - `EVALUATOR_URL` and `EVALUATOR_KEY` are set, and the log of `api` says that the connection works.
 - Auto-deploy is **off**, and the deployed commit is the last commit of `main`.
-- `bash scripts/check_private_logs.sh` finds 0. On the server, name the containers as the script says.
+- The passwords are long and random: the site is public. A password changed in Coolify counts from the next restart, and
+  ends the old sessions.
+- The search for private data finds 0. From the laptop, with the names of the three containers:
+
+```bash
+ssh <user>@<server> "docker ps --format '{{.Names}}'"         # the names that start with api-, web- and db-
+ssh <user>@<server> bash -s API WEB DB < scripts/check_private_logs.sh
+```
+
 - The laptop's Test Runner and `byte-city` are stopped.
 
 ## Stop, restart, recover
