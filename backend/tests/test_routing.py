@@ -50,6 +50,13 @@ def test_only_the_owner_can_unfreeze():
     assert route(wish, {"BC-1"}, [], NOTHING, []).kind is Kind.ANSWER
 
 
+def test_money_that_does_not_come_out_is_an_unfreeze_request_only_if_it_is_frozen():
+    wish = claim(wants=["cannot_use_money"])
+    assert route(wish, {"BC-1"}, [], NOTHING, ["BC-1"]).kind is Kind.UNFREEZE
+    assert route(wish, {"BC-1"}, [], NOTHING, []).kind is Kind.ANSWER
+    assert route(claim(wants=["report_loss", "cannot_use_money"]), {"BC-1"}, [], NOTHING, ["BC-1"]).kind is Kind.THEFT
+
+
 def test_unclear_payment_still_opens_a_case():
     made = route(claim(), {"BC-1"}, [], NOTHING, [])
     assert made.kind is Kind.THEFT and made.disputed == ()

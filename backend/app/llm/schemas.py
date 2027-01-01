@@ -10,10 +10,12 @@ Ask = Literal["TRANSACTION_ID", "AMOUNT_AND_TIME", "RECIPIENT", "PAYMENT_PROOF",
 class Understanding(BaseModel):
     """What one message says. All of it is a claim."""
     language: Literal["bangla", "banglish", "english"] = Field(description="banglish: Bangla in Latin letters")
-    wants: list[Literal["report_loss", "unfreeze", "question", "nothing"]] = Field(
+    wants: list[Literal["report_loss", "unfreeze", "cannot_use_money", "question", "nothing"]] = Field(
         description="report_loss: money was stolen, taken or sent by trickery, or a payment went wrong, or the "
                     "writer suspects it, also for somebody else's account. "
-                    "unfreeze: frozen or blocked money should be free again. nothing: spam, greetings, thanks")
+                    "unfreeze: frozen or blocked money should be free again. "
+                    "cannot_use_money: they cannot take out, send or use the money in their own account, without saying "
+                    "that it is frozen. nothing: spam, greetings, thanks")
     about_whose_account: Literal["own", "someone_else", "unclear"]
     owner_name: str | None = Field(description="If it is somebody else's account: the owner's name, in Latin letters")
     summary: str = Field(description="One plain English sentence")

@@ -128,6 +128,8 @@ def route(claim: dict, own: set[str], named: list[dict], found: Found, frozen: l
     """`named`: transfers the caller gave an id for, that exist. `frozen`: own accounts with a live freeze."""
     wants = set(claim["wants"])
     foreign = [a for a in claim.get("account_ids") or [] if a not in own]
+    if "cannot_use_money" in wants and frozen and "report_loss" not in wants:
+        wants.add("unfreeze")      # most people do not know that their money is frozen, only that it does not come out
     if "unfreeze" in wants:
         if frozen:
             about = [a for a in frozen if a in (claim.get("account_ids") or [])]
