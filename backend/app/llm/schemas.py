@@ -14,10 +14,12 @@ class Understanding(BaseModel):
         description="report_loss: money was stolen, taken or sent by trickery, or a payment went wrong. "
                     "unfreeze: frozen or blocked money should be free again. nothing: spam, greetings, thanks")
     about_whose_account: Literal["own", "someone_else", "unclear"]
+    owner_name: str | None = Field(description="If it is somebody else's account: the owner's name, in Latin letters")
     summary: str = Field(description="One plain English sentence")
     transfer_ids: list[str]
     account_ids: list[str] = Field(description="Account ids in the text, such as BC-1029")
     amounts: list[int] = Field(description="Amounts in Taka of the disputed payments. '85 hajar' is 85000")
+    how_many_payments: int | None = Field(description="How many payments were taken, if the text says so. 'duibar' is 2")
     minutes_or_time: str | None = Field(description="When it happened, as HH:MM in 24 hours if the text allows it")
     recipient: str | None = Field(description="Whom the money went to, as the writer says it")
     question: str | None = Field(description="The question, complete in itself, in English")
@@ -47,8 +49,10 @@ class Assessment(BaseModel):
     contradictions: list[str]
     unknowns: list[str]
     next_info: Ask | None = Field(description="The one thing from the caller that would settle the doubt")
+    other_stolen_payments: list[str] = Field(
+        description="Transfer ids of more payments out of the caller's account tonight that clearly belong to the same "
+                    "theft although they are not in disputed_transfers. Empty if the records or the story leave a doubt")
     look_up_accounts: list[str] = Field(description="Accounts whose records would settle the doubt")
-    look_up_transfers: list[str]
     officer_corrections_used: list[int]
 
 

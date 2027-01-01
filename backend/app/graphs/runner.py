@@ -9,7 +9,7 @@ from app.config import settings
 from app.graphs import case as case_graph
 from app.graphs import intake as intake_graph
 from app.graphs.context import Context, Lookups
-from app.graphs.nodes.closing import template
+from app.graphs.nodes.closing import outcome_of, template
 from app.graphs.nodes.state import Tick
 from app.library.store import Library
 from app.runtime.outbox import plan
@@ -74,9 +74,11 @@ class Graphs:
         case = await db.row("SELECT * FROM cases WHERE case_uid = %s", case_uid)
         amounts = {"stolen": 0, "frozen": 0, "temporary": 0, "lost": 0, "returned": 0, "unseen": 0, "moving": 0}
         amounts |= case["summary"].get("amounts") or {}
-        state = Tick(case=case, case_uid=case_uid, disputed=[{"ref": r} for r in case["disputed"]], freezes=[],
+        freezes = await db.rows("SELECT * FROM freezes WHERE run_uid = %s AND (case_uid = %s OR account_id = %s)"
+                                " AND status IN ('ACTIVE', 'UNDER_REVIEW')", run.uid, case_uid, case["subject_account"])
+        state = Tick(case=case, case_uid=case_uid, disputed=[{"ref": r} for r in case["disputed"]], freezes=freezes,
                      verdict=case["verdict"] or {"case_verdict": "unsure", "signs_of_theft": False})
-        outcome = "REJECTED" if not amounts["frozen"] else "PARTIAL"
+        outcome = outcome_of(state, amounts)
         async with db.tx() as conn:
             row = await plan(conn, run, case_uid, "CLOSE", "case", "close:after-failures",
                              {"outcome": outcome, **template(state, amounts), "evidence": case["disputed"]})

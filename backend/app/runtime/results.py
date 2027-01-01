@@ -1,5 +1,5 @@
 """What a finished action changes. The event and our own check may both bring it: it counts once."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -88,17 +88,28 @@ async def _request_freeze(conn, run, row, result):
         return await _note(conn, run, row, f"refused: {result['reason']}", documents=[row["body"]["basis"]])
     lapses_at = None
     if result["kind"] == "TEMPORARY":
-        lapses_at = run.now() + minutes(row["body"].get("_minutes") or DEFAULT_TEMPORARY_MINUTES)
+        lapses_at = run.now() + await _lasts(conn, row["body"])
     await conn.execute(
         "INSERT INTO freezes (run_uid, freeze_id, case_uid, account_id, bank, amount, kind, status, basis, lapses_at, active_at)"
         " VALUES (%s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s, %s)"
         " ON CONFLICT (run_uid, freeze_id) DO UPDATE SET kind = excluded.kind, status = 'ACTIVE',"
-        " basis = excluded.basis, lapses_at = excluded.lapses_at, amount = excluded.amount, updated_at = now()",
+        " basis = excluded.basis, lapses_at = excluded.lapses_at, amount = excluded.amount,"
+        " extended_at = excluded.active_at, updated_at = now()",
         (run.uid, result["freeze_id"], row["case_uid"], row["target"], bank_of(row["target"]), row["body"]["amount"],
          result["kind"], row["body"]["basis"], lapses_at, run.now()))
     await _note(conn, run, row, f"{row['body']['amount']:,} Tk frozen, {result['kind'].lower()}"
                 + (", an earlier freeze was extended" if result.get("renewed") else ""),
                 documents=[row["body"]["basis"]], evidence=row["body"]["evidence"], detail={"freeze_id": result["freeze_id"]})
+
+
+async def _lasts(conn: AsyncConnection, body: dict) -> timedelta:
+    """How long a temporary freeze lasts. What a bank really did counts more than what its document says."""
+    written = minutes(body.get("_minutes") or DEFAULT_TEMPORARY_MINUTES)
+    seen = await (await conn.execute(
+        "SELECT min(ended_at - coalesce(extended_at, active_at)) AS time FROM freezes f"
+        " WHERE basis = %s AND kind = 'TEMPORARY' AND status = 'LAPSED' AND NOT EXISTS (SELECT 1 FROM run_documents d"
+        " WHERE d.run_uid = f.run_uid AND d.doc_id = f.basis AND d.withdrawn_at IS NOT NULL)", (body["basis"],))).fetchone()
+    return min(seen["time"] or written, written)
 
 
 async def _freeze_row(conn, run, freeze_id) -> dict | None:
@@ -124,8 +135,8 @@ async def _release_freeze(conn, run, row, result):
     account = freeze["account_id"] if freeze else None
     if result["status"] == "REJECTED":
         return await _note(conn, run, row, f"refused: {result['reason']}", account=account)
-    await conn.execute("UPDATE freezes SET status = 'RELEASED', lapses_at = NULL, updated_at = now()"
-                       " WHERE run_uid = %s AND freeze_id = %s", (run.uid, row["target"]))
+    await conn.execute("UPDATE freezes SET status = 'RELEASED', lapses_at = NULL, ended_at = %s, updated_at = now()"
+                       " WHERE run_uid = %s AND freeze_id = %s", (run.now(), run.uid, row["target"]))
     await _note(conn, run, row, "the money is free again", account=account, evidence=row["body"]["evidence"])
 
 

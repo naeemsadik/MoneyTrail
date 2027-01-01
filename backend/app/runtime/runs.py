@@ -13,6 +13,10 @@ from app.store import db
 log = logging.getLogger("runs")
 
 
+CLOSING_SECONDS = 25     # real seconds that closing needs: one model call, and our turn at the city
+ONE_THOUGHT = 6          # real seconds: below this a model call is not worth starting
+
+
 @dataclass
 class Run:
     uid: str
@@ -34,6 +38,17 @@ class Run:
 
     def minutes_left(self) -> float:
         return (self.ends_at - self.now()).total_seconds() / 60
+
+    def closing_window(self) -> float:
+        """The last city minutes, kept free for closing cases. At a fast clock that is more of them."""
+        return max(3.0, CLOSING_SECONDS / self.clock.seconds_per_minute)
+
+    def seconds_to_think(self) -> float:
+        """Real seconds until the closing window. A model call must be over by then."""
+        return (self.minutes_left() - self.closing_window()) * self.clock.seconds_per_minute
+
+    def can_think(self) -> bool:
+        return self.seconds_to_think() > ONE_THOUGHT
 
     @property
     def active(self) -> bool:

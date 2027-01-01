@@ -28,7 +28,7 @@ def choose(rules, proof, purpose="freeze", amount=100):
 
 VERDICTS = ("theft", "unsure", "not_theft")
 INVOLVEMENT = ("holds_stolen_money", "unsure_with_signs", "unsure", "ordinary_recipient")
-FREEZES = (None, OwnFreeze("FZ-1", "TEMPORARY", "ACTIVE"), OwnFreeze("FZ-1", "PERMANENT", "UNDER_REVIEW"),
+FREEZES = (None, OwnFreeze("FZ-1", "TEMPORARY", "ACTIVE"), OwnFreeze("FZ-1", "TEMPORARY", "ACTIVE", ends_soon=True), OwnFreeze("FZ-1", "PERMANENT", "UNDER_REVIEW"),
            OwnFreeze("FZ-1", "PERMANENT", "ACTIVE"))
 RULESETS = ([], [TEMP], [PERM], [TEMP, PERM])
 
@@ -53,6 +53,14 @@ def test_every_combination(case):
 def test_sure_takes_the_temporary_freeze_now_and_collects_the_rest():
     made = decide(Certainty.SURE, None, choose([TEMP, PERM], POOR), choose([CONFIRM], POOR, "confirm"))
     assert made.act is Act.FREEZE and made.fit.rule.doc_id == "TEMP" and made.missing == ("STATEMENT",)
+
+
+@pytest.mark.parametrize("sure,act", [(Certainty.SURE, Act.RENEW), (Certainty.SIGNS, Act.RENEW), (Certainty.DOUBT, Act.ASK)])
+def test_a_temporary_freeze_gets_more_time_only_while_there_are_signs(sure, act):
+    ending = OwnFreeze("FZ-1", "TEMPORARY", "ACTIVE", ends_soon=True)
+    made = decide(sure, ending, choose([TEMP], POOR), choose([CONFIRM], POOR, "confirm"))
+    assert made.act is act and made.missing == ("STATEMENT",)
+    assert decide(Certainty.SURE, ending, choose([TEMP], RICH), choose([CONFIRM], RICH, "confirm")).act is Act.CONFIRM
 
 
 def test_approval_is_requested_early():

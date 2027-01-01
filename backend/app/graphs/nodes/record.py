@@ -35,9 +35,13 @@ async def explain(state: Tick, runtime: Runtime[Context]) -> Tick:
         for note in state["notes"]:
             await step(conn, run.uid, case["case_uid"], run.now(), note["type"], note["title"],
                        result=note.get("result"), reason=note.get("reason"))
-        if refs and not case["disputed"]:
-            await step(conn, run.uid, case["case_uid"], run.now(), "TRANSFER_FOUND", "The disputed payment is clear",
-                       result=", ".join(refs), reason=f"Found by {state['how_found']}.", evidence=refs)
+        new = [ref for ref in refs if ref not in case["disputed"]]
+        if new:
+            title = "More payments of the same theft" if case["disputed"] else "The disputed payment is clear"
+            reason = ("They left the same account at about the same time, and they fit what the caller says."
+                      if case["disputed"] else f"Found by {state['how_found']}.")
+            await step(conn, run.uid, case["case_uid"], run.now(), "TRANSFER_FOUND", title, result=", ".join(new),
+                       reason=reason, evidence=new)
         await _trace_step(conn, run, case, state, summarise(state))
         if state["assessed"]:
             await _verdict_step(conn, run, case, state)
@@ -49,7 +53,8 @@ async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
     """What the next tick and the portal need to know. One transaction."""
     run, case, amounts = runtime.context.run, state["case"], dict(state["closing"])
     texts = amounts.pop("texts", None)
-    summary = {"amounts": amounts, "decided": _decided(state), "claims_hash": state.get("claims_hash")}
+    summary = {"amounts": amounts, "decided": _decided(state), "claims_hash": state.get("claims_hash"),
+               "searched": state.get("searched")}
     if texts:
         summary["closing_texts"] = texts
     refs = [t["ref"] for t in state["disputed"]]
@@ -89,7 +94,8 @@ async def _trace_step(conn: AsyncConnection, run, case: dict, state: Tick, amoun
     places += [f"{amounts['returned']:,} Tk back with the owner"] if amounts["returned"] else []
     places += [f"{amounts['unseen']:,} Tk beyond what we can see"] if amounts["unseen"] else []
     await step(conn, run.uid, case["case_uid"], run.now(), "TRACE", "Followed the money", result="; ".join(places),
-               reason="Where stolen and own money mix, we assume that the stolen money leaves first.",
+               reason="Where stolen and own money mix, we assume that the stolen money leaves first, except for small "
+                      "everyday payments that the account's own money covers.",
                evidence=[e["ref"] for e in new],
                unknowns=["The trail ends at a bank that is not connected"] if amounts["unseen"] else [],
                detail={"edges": new})
@@ -150,18 +156,25 @@ async def _remember_accounts(conn: AsyncConnection, run, state: Tick) -> None:
 
 async def _links(conn: AsyncConnection, run, case: dict, state: Tick) -> None:
     """Cases whose money reached the same account belong together, but stay separate cases."""
+    twin = case["summary"].get("covered_by")
+    if twin:
+        await _link(conn, run, case["case_uid"], twin, "", "Both cases are about the same theft or freeze.")
     mine = set((state.get("trace") or {}).get("accounts", []))
     for other in state["others"]:
         theirs = set((other["trace"] or {}).get("accounts") or []) | {other["subject_account"]} - {None}
         for account_id in sorted(mine & theirs):
-            first, second = sorted((case["case_uid"], other["case_uid"]))
-            made = await conn.execute(
-                "INSERT INTO case_links (run_uid, case_a, case_b, account_id) VALUES (%s, %s, %s, %s)"
-                " ON CONFLICT DO NOTHING", (run.uid, first, second, account_id))
-            if made.rowcount:
-                for uid in (first, second):
-                    await step(conn, run.uid, uid, run.now(), "LINK", "Linked to another case", account=account_id,
-                               result=account_id, reason="Money from both cases reached the same account.",
-                               detail={"case": second if uid == first else first})
-                await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s AND status <> 'CLOSED'",
-                                   (other["case_uid"],))
+            await _link(conn, run, case["case_uid"], other["case_uid"], account_id,
+                        "Money from both cases reached the same account.")
+
+
+async def _link(conn: AsyncConnection, run, case_uid: str, other_uid: str, account_id: str, why: str) -> None:
+    first, second = sorted((case_uid, other_uid))
+    made = await conn.execute("INSERT INTO case_links (run_uid, case_a, case_b, account_id) VALUES (%s, %s, %s, %s)"
+                              " ON CONFLICT DO NOTHING", (run.uid, first, second, account_id))
+    if not made.rowcount:
+        return
+    for uid in (first, second):
+        await step(conn, run.uid, uid, run.now(), "LINK", "Linked to another case", account=account_id or None,
+                   result=account_id or None, reason=why, detail={"case": second if uid == first else first})
+    if account_id:             # the other case may weigh what we know about this account
+        await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s AND status <> 'CLOSED'", (other_uid,))

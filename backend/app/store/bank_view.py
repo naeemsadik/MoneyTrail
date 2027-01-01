@@ -209,6 +209,6 @@ async def _links(case: dict, bank: str) -> list[dict]:
         " FROM case_links l JOIN cases c ON c.case_uid = CASE WHEN l.case_a = %s THEN l.case_b ELSE l.case_a END"
         " WHERE l.case_a = %s OR l.case_b = %s ORDER BY c.case_uid", bank, case["case_uid"], case["case_uid"], case["case_uid"])
     v = Viewer(bank, None)
-    return [{"account_id": v.account(f["account_id"]), "case_uid": f["case_uid"] if f["visible"] else None,
+    return [{"account_id": f["account_id"] and v.account(f["account_id"]), "case_uid": f["case_uid"] if f["visible"] else None,
              "city_case_id": f["city_case_id"] if f["visible"] else None, "kind": f["kind"], "status": f["status"],
              "customer_bank": f["bank"]} for f in found]

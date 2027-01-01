@@ -24,18 +24,19 @@ DOCS = [{"id": r.doc_id, "issuer": "NEON", "title": r.doc_id, "issued": "2026-01
 class Model:
     """Stands in for the LLM. `verdict` and `wants` are set by each test."""
     verdict, wants, money_is, calls = "theft", "report_loss", "honest", 0
+    whose, owner, amounts = "own", None, []
 
     async def __call__(self, about, schema, instructions, data, **_):
         self.calls += 1
         if schema is Understanding:
-            return Understanding(language="english", wants=[self.wants], about_whose_account="own", summary="s", transfer_ids=[], account_ids=[],
-                                 amounts=[], minutes_or_time=None, recipient=None, question=None, orders_to_the_system=None)
+            return Understanding(language="english", wants=[self.wants], about_whose_account=self.whose, owner_name=self.owner, summary="s", transfer_ids=[], account_ids=[],
+                                 amounts=self.amounts, how_many_payments=None, minutes_or_time=None, recipient=None, question=None, orders_to_the_system=None)
         if schema is Assessment:
             accounts = [{"account_id": a["account_id"], "involvement": "holds_stolen_money", "strongest_innocent_explanation": "x",
                          "reasons": [{"text": "r", "evidence_ids": [a["account_id"]]}]} for a in data["bank_records"]["other_accounts"]]
             return Assessment(strongest_case_for_innocence="x", case_verdict=self.verdict, signs_of_theft=self.verdict != "not_theft", kind="other",
                               reasons=[], accounts=accounts, contradictions=[], unknowns=[], next_info=None, look_up_accounts=[],
-                              look_up_transfers=[], officer_corrections_used=[])
+                              other_stolen_payments=[], officer_corrections_used=[])
         if schema is UnfreezeAssessment:
             return UnfreezeAssessment(strongest_case_against_release="x", money_is=self.money_is, contradictions=[], unknowns=[], what_would_settle_it="",
                                       reasons=[{"text": "r", "evidence_ids": data["evidence_ids"][:1]}], officer_corrections_used=[])
@@ -45,15 +46,18 @@ class Model:
 
 
 @contextlib.asynccontextmanager
-async def playing(monkeypatch, city: FakeCity, model: Model, connection="fake"):
+async def playing(monkeypatch, city: FakeCity, model: Model | None, connection="fake"):
     """Our real engine against the fake city. Everything but the city and the model is the real thing."""
     from app.city.client import CityClient
     from app.config import Connection
     from app.graphs import intake
     from app.graphs.nodes import closing, theft, unfreeze
     from app.runtime.engine import Engine
-    for module in (intake, theft, unfreeze, closing):
-        monkeypatch.setattr(module, "ask", model)
+    if model:                  # None: the real one, see test_hostile_text.py
+        for module in (intake, theft, unfreeze, closing):
+            monkeypatch.setattr(module, "ask", model)
+        monkeypatch.setattr("app.runtime.runs.CLOSING_SECONDS", 1)     # the fake city's minutes are short
+        monkeypatch.setattr("app.runtime.runs.ONE_THOUGHT", 0.5)
     await db.run("TRUNCATE runs CASCADE")
     engine = Engine()
     engine.library._take(DOCS)
@@ -120,7 +124,7 @@ async def test_a_theft_from_message_to_close(monkeypatch):
     assert len(requests(city)) == 1 and len(requests(city, "CONFIRM_FREEZE")) == 1
 
 
-@pytest.mark.parametrize("trouble", ["504 done", "504 lost", "503"])
+@pytest.mark.parametrize("trouble", ["504 done", "504 hidden", "504 lost", "503"])
 async def test_a_bank_that_does_not_answer_leads_to_one_freeze(monkeypatch, trouble):
     city = theft_city()
     city.trouble = {"REQUEST_FREEZE": [trouble], "CONFIRM_FREEZE": [trouble], "CLOSE": []}
@@ -171,9 +175,51 @@ async def test_several_callers_one_theft_one_case(monkeypatch):
     async with playing(monkeypatch, city, Model()):
         await asyncio.gather(write(city), write(city, "MSG-2"), write(city, "MSG-3", "C-9", ("BC-9",)))
         city.account("BC-9")
-        await until(closed)
+        await until(lambda: db.row("SELECT 1 FROM cases WHERE status = 'CLOSED' AND summary->>'stands_aside' IS NULL"))
         cases = await db.rows("SELECT * FROM cases WHERE summary->>'stands_aside' IS NULL")
     assert len(cases) == 1 and len(requests(city)) == 1
+
+
+async def test_a_temporary_freeze_is_extended_until_the_proof_is_here(monkeypatch):
+    """The bank ends the freeze after 18 minutes, although its document says 25."""
+    city = theft_city()
+    city.lasts, city.answers = 18, {}
+    city.pay("TX-9", 14, "NB-1", "CASH", 10)          # the owner's own money: not ours
+    async with playing(monkeypatch, city, Model()):
+        await write(city)
+        await until(lambda: db.row("SELECT 1 FROM freezes WHERE extended_at IS NOT NULL"))
+        while city.now() < START + timedelta(minutes=24):
+            await asyncio.sleep(0.1)
+        await city.emit("CALLER_UPDATE", message_id="MSG-1", info="HOW_IT_HAPPENED", evidence_id="ST-99", text="they called me", attachments=[])
+        case = (await until(closed))[0]
+    assert case["outcome"] == "RECOVERED" and len(city.freezes) == 1
+    assert "LAPSED" not in str(city.freezes) and len(requests(city)) >= 2
+
+
+async def test_the_caller_names_one_of_three_stolen_payments(monkeypatch):
+    city, model = theft_city(), Model()
+    city.account("NB-2", 5)
+    city.pay("TX-2", 0, "BC-1", "NB-2", 3_000)
+    city.pay("TX-3", 0, "BC-1", "NB-2", 1_500)
+    model.amounts = [88_000]                          # 85,000 and 3,000, not the 1,500
+    async with playing(monkeypatch, city, model):
+        await write(city)
+        case = (await until(closed))[0]
+    assert set(case["disputed"]) == {"TX-1", "TX-2"} and case["outcome"] == "RECOVERED"
+    assert sorted(f["amount"] for f in city.freezes.values()) == [3_000, 85_000]
+
+
+async def test_a_relative_reports_what_the_owner_reported_too(monkeypatch):
+    city, model = theft_city(), Model()
+    city.account("BC-9")
+    async with playing(monkeypatch, city, model):
+        await write(city)
+        await until(lambda: db.row("SELECT 1 FROM cases WHERE trace IS NOT NULL"))
+        model.whose, model.owner = "someone_else", "Test Persson"
+        await write(city, "MSG-2", "C-9", ("BC-9",), None, "my mother lost money", "DOEL")
+        cases = await until(lambda: closed(2))
+        links = await db.rows("SELECT account_id FROM case_links")
+    assert sorted(c["outcome"] for c in cases) == ["DUPLICATE", "RECOVERED"] and len(requests(city)) == 1 and len(links) == 1
 
 
 async def test_a_quarrel_freezes_nobody(monkeypatch):

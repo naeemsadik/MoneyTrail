@@ -2,8 +2,9 @@
 
 It is computed again from the records every time. There is no running balance that could drift.
 
-Our choice where stolen and own money mix: the stolen money leaves first. That follows the thief
-as closely as the records allow, and it is written in every case record.
+Our choice where stolen and own money mix: the stolen money leaves first, because a thief moves it on
+quickly. The exception is a small everyday payment that the account's own money covers. Without it, a
+bus ticket would count as stolen money and pull an honest shop into the case.
 """
 import heapq
 from collections import defaultdict
@@ -12,6 +13,7 @@ from datetime import datetime
 from typing import Iterable
 
 CASH = "CASH"
+EVERYDAY = 0.15      # a payment below this part of the stolen money there is small
 
 
 def beyond(bank: str) -> str:
@@ -72,16 +74,23 @@ def merge(transfers: Iterable[Transfer]) -> list[Transfer]:
 
 @dataclass(frozen=True)
 class Frozen:
-    """Stolen money that we hold in an account. Since `since` it cannot leave."""
+    """Stolen money that we held in an account. Between `since` and `until` it could not leave."""
     account: str
     amount: int
     since: datetime
+    until: datetime | None = None
 
 
-def trace(transfers: Iterable[Transfer], disputed: Iterable[str], frozen: Iterable[Frozen] = ()) -> Trace:
-    """Where is the money of the disputed transfers now, and how did it get there?"""
+def trace(transfers: Iterable[Transfer], disputed: Iterable[str], frozen: Iterable[Frozen] = (),
+          balances: dict[str, int] | None = None) -> Trace:
+    """Where is the money of the disputed transfers now, and how did it get there?
+
+    `balances`: what the accounts hold now, where the bank lets us see it.
+    """
     frozen = list(frozen)
     records = merge(transfers)
+    # Everything in an account before the first record we have, then kept up to date below.
+    inside = {a: now - sum(t.amount * ((t.target == a) - (t.source == a)) for t in records) for a, now in (balances or {}).items()}
     stolen_refs = set(disputed)
     victims = {t.source for t in records if t.ref in stolen_refs}
     held: dict[str, int] = defaultdict(int)
@@ -93,14 +102,20 @@ def trace(transfers: Iterable[Transfer], disputed: Iterable[str], frozen: Iterab
 
     for moment in sorted(by_time):
         for transfer in _in_causal_order(by_time[moment], held, victims, stolen_refs):
+            own = inside.get(transfer.source, 0) - held[transfer.source]
+            for side, change in ((transfer.source, -transfer.amount), (transfer.target, transfer.amount)):
+                if side in inside:
+                    inside[side] += change
             if transfer.ref in stolen_refs:
                 moved = transfer.amount
                 result.total += moved
             elif is_end(transfer.source) or transfer.source in victims:
                 continue  # money never comes back out of an end point as stolen money
             else:
-                stuck = sum(f.amount for f in frozen if f.account == transfer.source and f.since <= transfer.at)
-                moved = min(max(0, held[transfer.source] - stuck), transfer.amount)
+                stuck = sum(f.amount for f in frozen if f.account == transfer.source and f.since <= transfer.at
+                            and (f.until is None or transfer.at < f.until))
+                everyday = transfer.amount < held[transfer.source] * EVERYDAY and transfer.amount <= own
+                moved = 0 if everyday else min(max(0, held[transfer.source] - stuck), transfer.amount)
                 held[transfer.source] -= moved
             if moved:
                 held[transfer.target] += moved

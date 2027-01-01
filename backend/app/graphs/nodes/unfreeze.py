@@ -114,9 +114,11 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
         return Tick(verdict=case["verdict"], facts_hash=case["facts_hash"])
     if case["verdict"] and case["facts_hash"] == fingerprint:
         return Tick(verdict=case["verdict"], facts_hash=fingerprint)
+    if not run.can_think():         # the last minutes belong to closing
+        return Tick(verdict=case["verdict"] or NO_VERDICT, facts_hash=case["facts_hash"] or "none")
     try:
         found = await ask(About("assess", run.uid, state["case_uid"]), UnfreezeAssessment, UNFREEZE, facts,
-                          strong=True, seconds=25, effort="low")
+                          strong=True, seconds=25, effort="low", within=run.seconds_to_think())
     except LLMDown as down:
         note = {"type": "LLM_DOWN", "title": "The assessment failed", "result": str(down),
                 "reason": "Without a judgement we do not release anything. We try again shortly."}

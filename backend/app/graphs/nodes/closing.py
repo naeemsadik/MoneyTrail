@@ -16,7 +16,6 @@ from app.runtime.outbox import plan
 from app.store import db
 from app.store.records import step
 
-WINDOW = 3.0        # the last city minutes, when cases that hold a freeze are closed
 LAST_CALL = 0.7     # from here on a case is closed whatever is still open
 
 
@@ -72,6 +71,8 @@ def ready_to_close(state: Tick, amounts: dict, left: float, moment: float) -> st
         if decided or (not later and all(d["act"] == "ASK" for d in state["decisions"])):
             return "The request has been decided."
     elif not live:
+        if not state["disputed"] and not state["case"]["summary"].get("by_owner", True):
+            return "The report has arrived, but it names no payment that we can find."
         if state["verdict"]["case_verdict"] == "not_theft":
             return "It is not a theft, and we hold nobody's money."
         gone = amounts["stolen"] and not amounts["moving"] and not amounts["unseen"]
@@ -85,13 +86,15 @@ async def close(state: Tick, runtime: Runtime[Context]) -> Tick:
     if any(a["type"] == "CLOSE" and a["status"] in OPEN + ("DONE",) for a in state["actions"]):
         return Tick(closing=amounts)
     # Cases take turns in the last minutes, so that they do not all hit the rate limit together.
-    moment = WINDOW - (zlib.crc32(state["case_uid"].encode()) % 100) / 100 * 1.5
+    moment = run.closing_window() - (zlib.crc32(state["case_uid"].encode()) % 100) / 100 * 1.5
     left = run.minutes_left()
     why = ready_to_close(state, amounts, left, moment)
     await _wake_for_closing(run, state["case_uid"], moment)
     summary = state["case"]["summary"]
     texts = summary.get("closing_texts") or {}
-    key = fx.digest({"o": outcome_of(state, amounts), "a": {k: v for k, v in amounts.items() if k != "moving"}})
+    # Texts that were written early stay good only while the outcome, the amounts and the rules are the same.
+    key = fx.digest({"o": outcome_of(state, amounts), "a": {k: v for k, v in amounts.items() if k != "moving"},
+                     "f": [(f["freeze_id"], f["kind"], f["basis"]) for f in state["freezes"]]})
     if not why:
         if not secured(amounts) or texts.get("key") == key:
             return Tick(closing=amounts)
@@ -174,7 +177,7 @@ def _told_everything(state: Tick) -> bool:
     left = {t.get("from_account") for t in state["disputed"]} - {None}
     if not left or not state.get("messages"):
         return state["case"]["summary"].get("by_owner", True)
-    return all(left & set(m["accounts"]) for m in state["messages"])
+    return any(left & set(m["accounts"]) for m in state["messages"])
 
 
 RECEIVED = ("Thank you. We have received your report and our fraud team has it. Please ask the owner of the account to "

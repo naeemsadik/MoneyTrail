@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from app.city.clock import DHAKA
-from app.core.routing import Found, Kind, describe_match, route
+from app.core.routing import Found, Kind, describe_match, route, same_attack, same_theft
 
 NOW = datetime(2027, 1, 1, 23, 10, tzinfo=DHAKA)
 
@@ -53,3 +53,26 @@ def test_only_the_owner_can_unfreeze():
 def test_unclear_payment_still_opens_a_case():
     made = route(claim(), {"BC-1"}, [], NOTHING, [])
     assert made.kind is Kind.THEFT and made.disputed == ()
+
+
+def test_a_report_for_somebody_else_matches_the_owners_case_by_name_and_amount():
+    owner = ["Salma Begum"]
+    assert same_theft([], ["my mother Salma Begum lost money"], [40_000], owner, 40_000)
+    assert same_theft(["Solma Begum"], ["আমার মা"], [], owner, 40_000)
+    assert same_theft([], ["salma begum"], [15_000, 25_000], owner, 40_000)
+    assert not same_theft([], ["Salma Begum"], [9_000], owner, 40_000)
+    assert not same_theft(["Karim Uddin"], ["my uncle"], [40_000], owner, 40_000)
+
+
+def test_the_other_payments_of_one_attack():
+    def paid(ref, at, amount, other, day="2027-01-01"):
+        return {**out(ref, at, amount, other), "at": f"{day}T{at}:00+06:00"}
+    usual = [paid("TX-0", "12:00", 400, "SHOP", "2026-12-20"), paid("TX-9", "22:58", 400, "SHOP")]
+    three = [paid("TX-1", "23:03", 20_000, "A"), paid("TX-2", "23:04", 22_000, "B"), paid("TX-3", "23:05", 18_000, "C")]
+    assert set(same_attack(usual + three, three[:1], claim(amounts=[60_000]))) == {"TX-2", "TX-3"}
+    assert set(same_attack(usual + three, three[:1], claim(how_many_payments=3))) == {"TX-2", "TX-3"}
+    assert same_attack(usual + three, three[:1], claim(amounts=[20_000])) == ()
+    assert same_attack(usual + three, three[:1], claim(amounts=[90_000])) == ()
+    assert same_attack(usual + three, three[:1], claim()) == ()
+    twice = [paid("TX-4", "23:19", 25_000, "D"), paid("TX-5", "23:20", 25_000, "E"), paid("TX-6", "23:30", 700, "F")]
+    assert same_attack(usual + twice, twice[:1], claim(how_many_payments=2)) == ("TX-5",)

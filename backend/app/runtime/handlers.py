@@ -101,8 +101,8 @@ async def transfer_seen(run: Run, event: dict) -> None:
 async def freeze_lapsed(run: Run, event: dict) -> None:
     async with db.tx() as conn:
         changed = await (await conn.execute(
-            "UPDATE freezes SET status = 'LAPSED', lapses_at = NULL, updated_at = now()"
-            " WHERE run_uid = %s AND freeze_id = %s RETURNING case_uid", (run.uid, event["freeze_id"]))).fetchone()
+            "UPDATE freezes SET status = 'LAPSED', lapses_at = NULL, ended_at = %s, updated_at = now()"
+            " WHERE run_uid = %s AND freeze_id = %s RETURNING case_uid", (parse(event["at"]), run.uid, event["freeze_id"]))).fetchone()
         if changed and changed["case_uid"]:
             await step(conn, run.uid, changed["case_uid"], parse(event["at"]), "FREEZE_LAPSED",
                        f"The temporary freeze on {event['account_id']} ended", account=event["account_id"],

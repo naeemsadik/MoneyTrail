@@ -54,9 +54,11 @@ def _data_block(data: Any) -> str:
 async def ask(
     about: About, schema: type[Answer], instructions: str, data: Any,
     *, strong: bool = False, seconds: float = 12, images: list[bytes] | None = None, tries: int = 2,
-    effort: str | None = None,
+    effort: str | None = None, within: float = 600,
 ) -> Answer:
-    """Fixed text first, so the provider can cache it. The data comes last. `effort`: how long it may think."""
+    """Fixed text first, so the provider can cache it. The data comes last. `effort`: how hard it may think.
+    `within`: all tries together must be over after this many seconds."""
+    deadline = time.monotonic() + within
     if not settings.openai_api_key:
         raise LLMDown("no key")
     model = settings.llm_strong if strong else settings.llm_fast
@@ -73,10 +75,12 @@ async def ask(
     for attempt in range(tries):
         started = time.monotonic()
         raw = None
+        if deadline - started < 3:
+            raise LLMDown("no time left")
         try:
             async with _at_once:
                 started = time.monotonic()
-                answer = await asyncio.wait_for(chain.ainvoke(messages), seconds)
+                answer = await asyncio.wait_for(chain.ainvoke(messages), min(seconds, deadline - started))
             raw = answer["raw"]
             if answer["parsed"] is not None:
                 await _record(about, model, raw, started, None)

@@ -22,6 +22,7 @@ class FakeCity:
         self.seen_keys, self.calls, self.trouble = {}, [], {}   # trouble: type -> list of "503", "504 lost", "504 done"
         self.ids, self.n, self.events = itertools.count(1), itertools.count(1), []
         self.connected, self.deliver = {"BCB", "NEON", "DOEL"}, None
+        self.lasts, self.lapses = None, {}   # minutes a temporary freeze really lasts; None: until the end
 
     def now(self):
         return START + timedelta(minutes=(time.monotonic() - self.began) / self.spm)
@@ -75,7 +76,7 @@ class FakeCity:
         kind = rest[0] if rest else "run"
         if kind == "run":
             cases = [{"case_id": c, "closed_at": "x" if c in self.closed else None,
-                      "action_ids": [i for i, a in self.actions.items() if a["case_id"] == c]} for c in self.cases]
+                      "action_ids": [i for i, a in self.actions.items() if a["case_id"] == c and not a.get("hidden")]} for c in self.cases]
             return self.say({"status": "RUNNING", "at": iso(self.now()), "cases": cases})
         if kind == "inbox":
             return self.say({"events": self.events})
@@ -126,6 +127,9 @@ class FakeCity:
         self.actions[action_id] = {"action_id": action_id, "case_id": case_id, "type": body["type"], "ready_at": iso(ready),
                                    "result": None, "body": body, "started": iso(self.now())}
         asyncio.get_running_loop().create_task(self.finish(action_id))
+        if trouble == "504 hidden":                   # as the real city does it: only the bank's list and the freeze know
+            self.actions[action_id]["hidden"] = True
+            return self.say({"error": "BANK_TIMEOUT"}, 504)
         if trouble == "504 done":
             return self.say({"error": "BANK_TIMEOUT"}, 504)
         self.seen_keys[key] = {"action_id": action_id, "ready_at": iso(ready)}
@@ -135,7 +139,16 @@ class FakeCity:
         action = self.actions[action_id]
         await asyncio.sleep(TAKES[action["type"]] * self.spm)
         action["result"] = self.result(action)
-        await self.emit("ACTION_RESULT", action_id=action_id, result=action["result"])
+        if not action.get("hidden"):
+            await self.emit("ACTION_RESULT", action_id=action_id, result=action["result"])
+
+    async def end(self, freeze_id):
+        freeze = self.freezes[freeze_id]
+        while self.now() < self.lapses[freeze_id]:
+            await asyncio.sleep(0.05)
+        if (freeze["kind"], freeze["status"]) == ("TEMPORARY", "ACTIVE"):
+            freeze["status"] = "LAPSED"
+            await self.emit("FREEZE_LAPSED", freeze_id=freeze_id, account_id=freeze["account_id"], amount=freeze["amount"])
 
     def result(self, action):
         body, kind = action["body"], action["type"]
@@ -145,12 +158,20 @@ class FakeCity:
             text = self.answers.get(body["info"])
             return {"status": "AVAILABLE", "evidence_id": f"ST-{next(self.ids)}", "text": text, "attachments": []} if text else {"status": "NONE"}
         if kind == "REQUEST_FREEZE":
+            mine = next((i for i, f in self.freezes.items() if f["account_id"] == body["account_id"]
+                         and (f["kind"], f["status"]) == ("TEMPORARY", "ACTIVE") and i in self.lapses), None)
+            if mine:
+                self.lapses[mine] = self.now() + timedelta(minutes=self.lasts)
+                return {"status": "ACCEPTED", "freeze_id": mine, "kind": "TEMPORARY", "renewed": True}
             live = sum(f["amount"] for f in self.freezes.values() if f["account_id"] == body["account_id"] and f["status"] == "ACTIVE")
             if self.balance(body["account_id"]) - live < body["amount"]:
                 return {"status": "REJECTED", "reason": "INSUFFICIENT_BALANCE"}
             freeze_id = f"FZ-{next(self.ids)}"
             self.freezes[freeze_id] = {"freeze_id": freeze_id, "account_id": body["account_id"], "amount": body["amount"],
                                        "kind": "TEMPORARY", "basis": body["basis"], "status": "ACTIVE"}
+            if self.lasts:
+                self.lapses[freeze_id] = self.now() + timedelta(minutes=self.lasts)
+                asyncio.get_running_loop().create_task(self.end(freeze_id))
             return {"status": "ACCEPTED", "freeze_id": freeze_id, "kind": "TEMPORARY"}
         if kind == "LIST_REQUESTS":
             asked = [a for a in self.actions.values() if a["type"] == "REQUEST_FREEZE" and a["case_id"] == action["case_id"]]

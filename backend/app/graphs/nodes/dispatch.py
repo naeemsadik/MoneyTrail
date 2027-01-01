@@ -14,8 +14,8 @@ from app.core.ids import bank_of
 from app.core.rules import Rule, applies, documents_of
 from app.graphs.context import Context
 from app.graphs.nodes.state import Tick
-from app.graphs.nodes.theft import free_balance
-from app.runtime.outbox import OPEN, plan, title_of
+from app.graphs.nodes.theft import free_balance, renew_at
+from app.runtime.outbox import OPEN, TAKES, plan, title_of
 from app.store import db
 from app.store.records import step
 
@@ -59,6 +59,8 @@ async def dispatch(state: Tick, runtime: Runtime[Context]) -> Tick:
                 planned += await _freeze(conn, ctx, state, decision, fresh[decision["account_id"]])
             elif act is Act.CONFIRM:
                 planned += await _confirm(conn, run, state, decision)
+            elif act is Act.RENEW:
+                planned += await _renew(conn, run, state, decision)
             elif act is Act.RELEASE:
                 planned += await _release(conn, run, state, decision)
             elif act is Act.ESCALATE:
@@ -123,11 +125,11 @@ async def _freeze(conn: AsyncConnection, ctx: Context, state: Tick, d: dict, acc
 
 
 def _parts(amount: int, rule: Rule) -> list[int]:
-    """More than one request may hold: several requests where the bank wants that, else as much as one can."""
+    """More than one request may hold: several requests, unless the bank takes only one for an account."""
     limit = rule.per_request_limit
     if not limit or amount <= limit:
         return [amount]
-    if rule.more_requests != "ALLOWED":
+    if rule.more_requests == "FORBIDDEN":
         return [limit]
     return [limit] * (amount // limit) + ([amount % limit] if amount % limit else [])
 
@@ -157,6 +159,17 @@ async def _confirm(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int
         return []
     return await _record(conn, run, state, "CONFIRM_FREEZE", target, f"confirm:{len(before) + 1}", body,
                          reason=d["why"], account=d["account_id"], rule=d["rule"], evidence=d["evidence"])
+
+
+async def _renew(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int]:
+    """Asking again in the same case extends a temporary freeze. The amount stays the same."""
+    target, rule, before = d["account_id"], Rule(**d["rule"]), tried(state, "REQUEST_FREEZE", d["account_id"])
+    if rule.more_requests == "FORBIDDEN" or is_open(state, "REQUEST_FREEZE", target) or not _may_try_again(before):
+        return []
+    body = {"type": "REQUEST_FREEZE", "account_id": target, "amount": d["amount"], "basis": rule.basis,
+            "evidence": d["evidence"], "_minutes": rule.duration_minutes} | ({"channel": "NIGHT"} if rule.channel_night else {})
+    return await _record(conn, run, state, "REQUEST_FREEZE", target, f"freeze:{len(before) + 1}", body,
+                         reason=d["why"], account=target, amount=d["amount"], rule=d["rule"], evidence=d["evidence"])
 
 
 async def _release(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int]:
@@ -195,6 +208,8 @@ def _question(need: str) -> str | None:
 async def _ask(conn: AsyncConnection, run, state: Tick, wanted: list[str | None], reason: str) -> list[int]:
     """Ask each thing once, and never for what we already have."""
     planned: list[int] = []
+    if run.minutes_left() <= TAKES["ASK_CALLER"]:
+        return planned         # no answer could arrive before the end
     known = {"TRANSACTION_ID", "AMOUNT_AND_TIME", "RECIPIENT"} if state.get("disputed") else set()
     have = {e["info"] for e in state["evidence"]} | known
     for info in dict.fromkeys(w for w in wanted if w):
@@ -253,6 +268,8 @@ async def _set_timers(conn: AsyncConnection, run, state: Tick) -> None:
     for freeze in state["freezes"]:
         if freeze["lapses_at"]:
             due[f"confirm {freeze['freeze_id']}"] = parse(freeze["lapses_at"]) - minutes(4)
+        if renew_at(freeze):
+            due[f"renew {freeze['freeze_id']}"] = renew_at(freeze)
     for account_id in held:
         if bank_of(account_id) not in run.connected:
             due[f"look at {account_id}"] = run.now() + minutes(2)   # nobody tells us, so we look

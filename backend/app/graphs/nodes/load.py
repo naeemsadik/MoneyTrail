@@ -25,6 +25,8 @@ async def load(state: Tick, runtime: Runtime[Context]) -> Tick:
         "SELECT * FROM freezes WHERE run_uid = %s AND (case_uid = %s OR account_id = %s)"
         " AND status IN ('STARTING', 'ACTIVE', 'UNDER_REVIEW')",
         run.uid, case_uid, case["subject_account"] if case["kind"] == "UNFREEZE" else None)
+    ended = await db.rows("SELECT * FROM freezes WHERE run_uid = %s AND case_uid = %s AND status IN ('LAPSED', 'RELEASED')",
+                          run.uid, case_uid)
     owners = [o for o in others if o["kind"] == "UNFREEZE"]
     for owner in owners:       # what the owners of accounts on the trail say, for a theft case to weigh
         said = await db.rows(
@@ -34,8 +36,9 @@ async def load(state: Tick, runtime: Runtime[Context]) -> Tick:
     return Tick(
         case=_plain(case), messages=_plain(messages), actions=_plain(actions), watches=_plain(watches),
         others=_plain(others), corrections=_plain(corrections), freezes=_plain(freezes),
+        ended_freezes=_plain(ended),
         evidence=_plain(await _read_evidence(runtime.context, case_uid)),
-        extra=[], extra_rounds=0, notes=[], decisions=[], planned=[], assessed=False,
+        extra=[], more_disputed=[], extra_rounds=0, notes=[], decisions=[], planned=[], assessed=False,
         accounts={}, listings={}, disputed=[], signals={}, closing={})
 
 

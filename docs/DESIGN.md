@@ -46,7 +46,8 @@ There is no running balance. Each wake-up reads the transfers again and works ou
 It costs a few extra look-ups, and a missed or repeated event cannot make the numbers drift.
 
 Where stolen and honest money are mixed in one account, we assume that **the stolen money leaves first**. That follows a
-thief as closely as records allow. The other choice, in proportion, would touch many honest accounts a little. Money that
+thief as closely as records allow. The one exception is a small everyday payment that the account's own money covers:
+otherwise an honest shop would be drawn into the case. The other choice, in proportion, would touch many honest accounts a little. Money that
 we have frozen cannot leave, so later payments from that account are its own.
 
 ## Rules come from the documents, once, and a person checks them

@@ -16,6 +16,7 @@ from app.core.ids import CITY_OFFICE, transfers_in
 from app.core.routing import Kind
 from app.graphs.context import Context
 from app.graphs.nodes.trail import transfer_record
+from app.graphs.same_theft import owners_case
 from app.llm.client import About, LLMDown, ask
 from app.llm.prompts import ANSWER, PICK, UNDERSTAND
 from app.llm.schemas import Pick, Reply, Understanding
@@ -57,8 +58,8 @@ async def understand(state: Intake, runtime: Runtime[Context]) -> Intake:
     except LLMDown:
         # Without the model we still act on what the login and the form say: a named transfer is a report.
         wants = ["report_loss"] if e["transfer_ref"] or transfers_in(e["text"]) else ["question"]
-        return Intake(claim={"language": "english", "wants": wants, "about_whose_account": "unclear", "summary": "",
-                             "transfer_ids": [], "account_ids": [], "amounts": [], "minutes_or_time": None,
+        return Intake(claim={"language": "english", "wants": wants, "about_whose_account": "unclear", "owner_name": None, "summary": "",
+                             "transfer_ids": [], "account_ids": [], "amounts": [], "how_many_payments": None, "minutes_or_time": None,
                              "recipient": None, "question": None, "orders_to_the_system": None, "model_was_down": True})
 
 
@@ -85,10 +86,11 @@ async def route(state: Intake, runtime: Runtime[Context]) -> Intake:
                  Jsonb(claim | {"route": way.kind, "why": way.why}), run.uid, e["id"])
     if way.kind is Kind.ANSWER:
         return Intake(kind=way.kind, case_uid=None)
-    return Intake(kind=way.kind, case_uid=await _place(run, e, claim, way))
+    covered = None if way.by_owner else await owners_case(run.uid, [{"text": e["text"], "understanding": claim}])
+    return Intake(kind=way.kind, case_uid=await _place(run, e, claim, way, covered))
 
 
-async def _place(run, e: dict, claim: dict, way: routing.Route) -> str:
+async def _place(run, e: dict, claim: dict, way: routing.Route, covered: str | None) -> str:
     """Join or open a case. The lock keeps two reports of one theft from opening two cases."""
     async with db.tx() as conn:
         for name in sorted(way.disputed) or [way.subject_account or e["customer"]["id"]]:
@@ -99,14 +101,16 @@ async def _place(run, e: dict, claim: dict, way: routing.Route) -> str:
             return already["case_uid"]
         existing = await _same_matter(conn, run, e, way)
         join = existing and existing["status"] != "CLOSED" and not existing["summary"].get("stands_aside")
+        if not way.by_owner and existing and existing["summary"].get("by_owner", True):
+            join, covered = False, existing["case_uid"]   # the owner's own case: what we tell them is not for others
         if join:
             case_uid = existing["case_uid"]
             await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s", (case_uid,))
         else:
             case_uid = f"{run.uid}:{uuid.uuid4().hex[:8]}"
-            aside = "DUPLICATE" if existing else "REJECTED" if way.kind is Kind.NOT_ALLOWED else None
+            aside = "DUPLICATE" if existing or covered else "REJECTED" if way.kind is Kind.NOT_ALLOWED else None
             summary = {"how_found": way.why, "why": way.why, "stands_aside": aside, "question": claim["question"],
-                       "by_owner": way.by_owner,
+                       "by_owner": way.by_owner, "covered_by": covered or (existing and existing["case_uid"]),
                        "orders_to_the_system": claim["orders_to_the_system"]}
             await conn.execute(
                 "INSERT INTO cases (case_uid, run_uid, kind, bank, customer_id, subject_account, disputed, language,"
@@ -114,6 +118,9 @@ async def _place(run, e: dict, claim: dict, way: routing.Route) -> str:
                 (case_uid, run.uid, "UNFREEZE" if way.kind is Kind.UNFREEZE else "THEFT", e["bank"], e["customer"]["id"],
                  way.subject_account, [] if aside else list(way.disputed), claim["language"], Jsonb(summary), run.now()))
             await conn.execute("INSERT INTO case_banks VALUES (%s, %s)", (case_uid, e["bank"]))
+            if way.by_owner:       # somebody may have reported this for the owner: those cases look again
+                await conn.execute("UPDATE cases SET dirty = true WHERE run_uid = %s AND status <> 'CLOSED'"
+                                   " AND disputed = '{}' AND summary->>'by_owner' = 'false'", (run.uid,))
         await conn.execute("UPDATE messages SET case_uid = %s WHERE run_uid = %s AND message_id = %s", (case_uid, run.uid, e["id"]))
         await conn.execute("UPDATE llm_calls SET case_uid = %s WHERE run_uid = %s AND message_id = %s", (case_uid, run.uid, e["id"]))
         await results.save_files(conn, run.uid, case_uid, None, e["id"], e["attachments"], parse(e["at"]))

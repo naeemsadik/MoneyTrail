@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS case_links (                      -- cases that meet 
     run_uid    text NOT NULL,
     case_a     text NOT NULL REFERENCES cases,
     case_b     text NOT NULL REFERENCES cases,
-    account_id text NOT NULL,
+    account_id text NOT NULL,                                -- empty: both are about the same theft
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (case_a, case_b, account_id),
     CHECK (case_a < case_b)
@@ -159,6 +159,8 @@ CREATE TABLE IF NOT EXISTS freezes (
     PRIMARY KEY (run_uid, freeze_id)
 );
 ALTER TABLE freezes ADD COLUMN IF NOT EXISTS active_at timestamptz;
+ALTER TABLE freezes ADD COLUMN IF NOT EXISTS extended_at timestamptz;  -- a renewal starts the time again
+ALTER TABLE freezes ADD COLUMN IF NOT EXISTS ended_at timestamptz;     -- lapsed or released: the money can leave
 
 CREATE TABLE IF NOT EXISTS outbox (                          -- one row before every acting call
     id          bigserial PRIMARY KEY,

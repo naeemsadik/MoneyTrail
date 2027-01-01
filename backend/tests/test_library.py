@@ -66,10 +66,11 @@ def test_rows_about_one_permission_become_one():
     assert made[0].channel_night and made[0].hours_from == "22:00" and made[0].more_requests == "ALLOWED"
 
 
-def test_a_large_amount_is_split_only_where_the_bank_wants_it():
+def test_a_large_amount_is_split_unless_the_bank_takes_one_request_only():
     assert _parts(120, rule(per_request_limit=50, more_requests="ALLOWED")) == [50, 50, 20]
     assert _parts(100, rule(per_request_limit=50, more_requests="ALLOWED")) == [50, 50]
-    assert _parts(120, rule(per_request_limit=50)) == [50]
+    assert _parts(120, rule(per_request_limit=50)) == [50, 50, 20]
+    assert _parts(120, rule(per_request_limit=50, more_requests="FORBIDDEN")) == [50]
     assert _parts(120, rule()) == [120]
 
 

@@ -236,15 +236,23 @@ class Outbox:
         return row["target"] in (freeze_id, (await run.city.freeze(run.run_id, freeze_id))["account_id"])
 
     async def _bank_list_checked(self, run: Run, row: dict) -> bool:
-        """Ask the bank for our requests in this case. True once its answer is here and had no match."""
-        purpose = f"settle:{row['id']}:{row['attempts']}"
-        listing = await db.row("SELECT * FROM outbox WHERE case_uid = %s AND type = 'LIST_REQUESTS' AND purpose = %s",
-                               row["case_uid"], purpose)
-        if listing is None:
+        """Ask the bank for our requests in this case. True once its answer is here and had no match.
+
+        After a timeout the city never sends the result of a request, so a pending one is asked for again."""
+        purpose = f"settle:{row['id']}:{row['attempts']}:"
+        listings = await db.rows("SELECT * FROM outbox WHERE case_uid = %s AND type = 'LIST_REQUESTS'"
+                                 " AND purpose LIKE %s ORDER BY id", row["case_uid"], purpose + "%")
+
+        async def ask_again() -> bool:
             async with db.tx() as conn:
-                await plan(conn, run, row["case_uid"], "LIST_REQUESTS", row["target"], purpose, {"type": "LIST_REQUESTS"})
+                await plan(conn, run, row["case_uid"], "LIST_REQUESTS", row["target"], f"{purpose}{len(listings) + 1}",
+                           {"type": "LIST_REQUESTS"})
             self._on_change()
             return False
+
+        if not listings:
+            return await ask_again()
+        listing = listings[-1]
         if listing["status"] == "FAILED":
             return True
         if listing["status"] != "DONE":
@@ -255,7 +263,9 @@ class Outbox:
         if match is None:
             return True
         if match["status"] == "PENDING":
-            return False    # it did work; its result is on the way
+            # It did work. Look again when the result should be there, and then every minute.
+            due = max(parse(match["sent_at"]) + minutes(TAKES["REQUEST_FREEZE"]), listing["ready_at"] + minutes(1))
+            return await ask_again() if run.now() >= due else False
         await self._finished(run, row, {k: v for k, v in match.items() if k not in ("sent_at", "account_id", "basis")})
         await self._note_settled(run, row, "It had worked: the bank lists the request")
         return False
@@ -285,6 +295,8 @@ class Outbox:
         await self._finished(run, row, action["result"])
 
     async def _finished(self, run: Run, row: dict, result: dict) -> None:
+        if result.get("reason") == "FREEZE_ENDED":   # perhaps our own first try ended it, and we never heard
+            result = await self._freeze_already_changed(run, row) or result
         await self._on_result(run, row, result)
         self._on_change()
 

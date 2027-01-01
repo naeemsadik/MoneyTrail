@@ -19,6 +19,7 @@ class Certainty(StrEnum):
 class Act(StrEnum):
     FREEZE = "FREEZE"
     CONFIRM = "CONFIRM"
+    RENEW = "RENEW"      # more time for a temporary freeze
     RELEASE = "RELEASE"
     ESCALATE = "ESCALATE"
     ASK = "ASK"
@@ -32,6 +33,7 @@ class OwnFreeze:
     freeze_id: str
     kind: str            # TEMPORARY, PERMANENT
     status: str          # STARTING, ACTIVE, UNDER_REVIEW
+    ends_soon: bool = False
 
     @property
     def settled(self) -> bool:
@@ -76,20 +78,25 @@ def decide(
         return Decision(Act.LEAVE, "innocent: no freeze", "Nothing ties this account to a theft.")
 
     if freeze:
-        return _with_freeze(sure, freeze, confirm_fits)
+        return _with_freeze(sure, freeze, freeze_fits, confirm_fits)
     return _without_freeze(sure, freeze_fits, confirm_fits)
 
 
-def _with_freeze(sure: Certainty, freeze: OwnFreeze, confirm_fits: list[Fit]) -> Decision:
+def _with_freeze(sure: Certainty, freeze: OwnFreeze, freeze_fits: list[Fit], confirm_fits: list[Fit]) -> Decision:
     if freeze.settled:
         return Decision(Act.WAIT, "frozen for good", "The money is frozen and confirmed.")
+    best = confirm_fits[0] if confirm_fits else None
+    if sure is Certainty.SURE and best and best.met:
+        return Decision(Act.CONFIRM, "sure: confirm", "The theft is clear and the rule for confirming is met.", best)
+    longer = next((f for f in freeze_fits if f.met and f.rule.effect == "TEMPORARY"), None)
+    if freeze.ends_soon and longer and sure in (Certainty.SURE, Certainty.SIGNS):
+        return Decision(Act.RENEW, "temporary: ask for more time",
+                        "The freeze would end before everything is checked, so we ask the bank to extend it.",
+                        longer, _gaps(confirm_fits))
     if sure is not Certainty.SURE:
         return Decision(
             Act.ASK, "temporary stays temporary", "We are not sure, so we do not make this freeze permanent.",
             missing=_gaps(confirm_fits), rejected=("confirm: the theft is not certain enough",))
-    best = confirm_fits[0] if confirm_fits else None
-    if best and best.met:
-        return Decision(Act.CONFIRM, "sure: confirm", "The theft is clear and the rule for confirming is met.", best)
     return _collect(best, "sure: collect for confirm", "The freeze still needs proof before it can be confirmed.",
                     _gaps(confirm_fits))
 

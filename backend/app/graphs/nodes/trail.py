@@ -52,7 +52,8 @@ async def walk(ctx: Context, disputed: list[dict], freezes: list[dict]) -> tuple
     transfers = [from_record(t) for t in disputed]
     accounts: dict[str, dict] = {}
     listings: dict[str, list[dict]] = {}
-    frozen = [Frozen(f["account_id"], f["amount"], parse(f["active_at"])) for f in freezes if f["active_at"]]
+    frozen = [Frozen(f["account_id"], f["amount"], parse(f["active_at"]), f["ended_at"] and parse(f["ended_at"]))
+              for f in freezes if f["active_at"]]
     found = trace(transfers, refs, frozen)
     for _ in range(MAX_ROUNDS):
         new = {e.target for e in found.edges if not is_end(e.target)} - set(listings)
@@ -62,7 +63,7 @@ async def walk(ctx: Context, disputed: list[dict], freezes: list[dict]) -> tuple
         for account_id, (account, listing) in zip(sorted(new), results):
             accounts[account_id], listings[account_id] = account, listing
             transfers += [from_listing(account_id, t) for t in listing]
-        found = trace(transfers, refs, frozen)
+        found = trace(transfers, refs, frozen, {i: a["balance"] for i, a in accounts.items() if "balance" in a})
     return found, accounts, listings
 
 
