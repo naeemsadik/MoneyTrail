@@ -171,8 +171,8 @@ def _told_everything(state: Tick) -> bool:
     """Only the owner of the account that lost the money may hear what we found."""
     if state["case"]["kind"] == "UNFREEZE":
         return True            # opened only for the owner of the frozen account
-    left = {t["from_account"] for t in state["disputed"]}
-    if not left:
+    left = {t.get("from_account") for t in state["disputed"]} - {None}
+    if not left or not state.get("messages"):
         return state["case"]["summary"].get("by_owner", True)
     return all(left & set(m["accounts"]) for m in state["messages"])
 

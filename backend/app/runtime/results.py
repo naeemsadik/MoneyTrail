@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 from app.city.clock import minutes, parse
 from app.core.ids import bank_of
 from app.privacy import codes_in
-from app.runtime.outbox import TITLES
+from app.runtime.outbox import title_of
 from app.runtime.runs import Run
 from app.store import db
 from app.store.records import step
@@ -31,7 +31,7 @@ async def apply(run: Run, row: dict, result: dict) -> None:
 
 async def _note(conn: AsyncConnection, run: Run, row: dict, result: str, **more) -> None:
     account = row["target"] if bank_of(row["target"]) else None
-    await step(conn, run.uid, row["case_uid"], run.now(), "RESULT", TITLES[row["type"]].format(row["target"]),
+    await step(conn, run.uid, row["case_uid"], run.now(), "RESULT", title_of(row["type"], row["target"]),
                result=result, account=more.pop("account", account), outbox_id=row["id"], **more)
 
 

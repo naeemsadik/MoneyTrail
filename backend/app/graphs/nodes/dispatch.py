@@ -15,7 +15,7 @@ from app.core.rules import Rule, applies, documents_of
 from app.graphs.context import Context
 from app.graphs.nodes.state import Tick
 from app.graphs.nodes.theft import free_balance
-from app.runtime.outbox import OPEN, TITLES, plan
+from app.runtime.outbox import OPEN, plan, title_of
 from app.store import db
 from app.store.records import step
 
@@ -81,7 +81,7 @@ async def _record(conn, run, state, type, target, purpose, body, *, reason, acco
     row = await plan(conn, run, state["case_uid"], type, target, purpose, body)
     if row is None:
         return []
-    title = TITLES[type].format(target) + (f": {amount:,} Tk" if amount else "")
+    title = title_of(type, target) + (f": {amount:,} Tk" if amount else "")
     await step(conn, run.uid, state["case_uid"], run.now(), "ACTION", title, reason=reason, account=account,
                documents=documents_of(rule), evidence=evidence, outbox_id=row,
                detail={"rule": {k: rule[k] for k in ("doc_id", "situation", "quote", "effect")}} if rule else {})

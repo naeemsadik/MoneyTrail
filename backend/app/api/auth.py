@@ -144,7 +144,8 @@ async def officer(request: Request) -> dict:
 
 
 async def seed() -> None:
-    """One admin and two approved banks, from the environment. Existing users are left alone."""
+    """One admin and two approved banks, from the environment. For these three the environment decides:
+    a password changed there counts from the next start, and its old sessions end."""
     people = [("ADMIN", None, "Service admin")] + [("OFFICER", bank, f"{bank} fraud desk") for bank in ("BCB", "NEON")]
     for role, bank, name in people:
         prefix = bank or "ADMIN"
@@ -157,3 +158,19 @@ async def seed() -> None:
         if made and bank:
             await db.run("UPDATE banks SET status = 'APPROVED', changed_at = now() WHERE bank = %s"
                          " AND status IN ('NONE', 'PENDING')", bank)
+        if not made:
+            await _follow_password(email, role, password)
+        if role == "ADMIN":    # there is no other way to become an admin, so nobody else may stay one
+            await db.run("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'ADMIN' AND email <> %s)", email)
+            await db.run("DELETE FROM users WHERE role = 'ADMIN' AND email <> %s", email)
+
+
+async def _follow_password(email: str, role: str, password: str) -> None:
+    user = await db.row("SELECT id, password_hash FROM users WHERE email = %s AND role = %s", email, role)
+    if user is None:
+        return
+    try:
+        _hasher.verify(user["password_hash"], password)
+    except VerificationError:
+        await db.run("UPDATE users SET password_hash = %s WHERE id = %s", _hasher.hash(password), user["id"])
+        await db.run("DELETE FROM sessions WHERE user_id = %s", user["id"])

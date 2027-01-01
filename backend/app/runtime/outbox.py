@@ -38,6 +38,10 @@ TITLES = {"WATCH_ACCOUNT": "Watch {}", "ASK_CALLER": "Ask the caller: {}", "REQU
           "LIST_REQUESTS": "List our freeze requests", "CLOSE": "Close the case"}
 
 
+def title_of(type: str, target: str) -> str:
+    return TITLES[type].format(target.lower().replace("_", " ") if type == "ASK_CALLER" else target)
+
+
 def idem_key(run_uid: str, case_uid: str, type: str, target: str, purpose: str) -> str:
     return "gh-" + hashlib.sha256(f"{run_uid}|{case_uid}|{type}|{target}|{purpose}".encode()).hexdigest()[:40]
 
@@ -150,7 +154,7 @@ class Outbox:
         async with db.tx() as conn:
             await conn.execute("UPDATE outbox SET status = %s, error = %s WHERE id = %s", (status, code, row["id"]))
             await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s", (row["case_uid"],))
-            title = TITLES[row["type"]].format(row["target"])
+            title = title_of(row["type"], row["target"])
             await step(conn, run.uid, row["case_uid"], run.now(), "ACTION_FAILED", title, result=code,
                        reason="The bank is down. We look at the money again and try again." if quiet else message,
                        account=self._account(row), outbox_id=row["id"])
@@ -179,7 +183,7 @@ class Outbox:
             await conn.execute("UPDATE outbox SET status = 'UNCERTAIN', error = 'BANK_TIMEOUT', next_try_at = now()"
                                " WHERE id = %s", (row["id"],))
             await step(conn, run.uid, row["case_uid"], run.now(), "ACTION_UNCERTAIN",
-                       TITLES[row["type"]].format(row["target"]), result="no answer",
+                       title_of(row["type"], row["target"]), result="no answer",
                        reason="The bank did not answer, so it may have worked. We check before we send it again.",
                        account=self._account(row), outbox_id=row["id"])
         self._on_change()
@@ -270,7 +274,7 @@ class Outbox:
         await settle_failures(run.uid, f"outbox:{row['id']}", how)
         async with db.tx() as conn:
             await step(conn, run.uid, row["case_uid"], run.now(), "ACTION_SETTLED",
-                       TITLES[row["type"]].format(row["target"]), result=how, account=self._account(row),
+                       title_of(row["type"], row["target"]), result=how, account=self._account(row),
                        outbox_id=row["id"])
 
     async def _overdue(self, run: Run, row: dict) -> None:

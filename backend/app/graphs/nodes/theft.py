@@ -164,8 +164,11 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
     banks = {bank_of(a) for a in [*state["accounts"], state["victim"]["account"]["account_id"]]}
     facts = build_facts(state, library.guidance(banks))
     fingerprint = fx.digest(what_matters(state, facts))
-    if case["verdict"] and case["facts_hash"] == fingerprint:
-        return Tick(verdict=case["verdict"], facts_hash=fingerprint, extra=[])
+    said = fx.digest({"claims": facts["claims"], "corrections": facts["officer_corrections"]})
+    # Once all the money is frozen for good, only new words can change our mind, not new transfers.
+    settled = case["status"] == "SECURED" and case["summary"].get("claims_hash") == said
+    if case["verdict"] and case["facts_hash"] and (case["facts_hash"] == fingerprint or settled):
+        return Tick(verdict=case["verdict"], facts_hash=fingerprint, claims_hash=said, extra=[])
     allowed, problem = set(facts["evidence_ids"]), ""
     for _ in range(2):
         try:
@@ -187,7 +190,7 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
     if state["extra_rounds"] < 2 and verdict["case_verdict"] == "unsure":
         extra = [a for a in found.look_up_accounts if bank_of(a) and a not in state["accounts"]
                  and a != state["victim"]["account"]["account_id"]][:3]
-    return Tick(verdict=verdict, facts_hash=fingerprint, assessed=True, extra=extra,
+    return Tick(verdict=verdict, facts_hash=fingerprint, claims_hash=said, assessed=True, extra=extra,
                 extra_rounds=state["extra_rounds"] + 1)
 
 

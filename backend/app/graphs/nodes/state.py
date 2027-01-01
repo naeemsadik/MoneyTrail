@@ -24,6 +24,7 @@ class Tick(TypedDict, total=False):
     signals: dict[str, list[dict]]
     facts: dict                   # exactly what the LLM was shown
     facts_hash: str
+    claims_hash: str              # what people said, and officer corrections
     verdict: dict
     assessed: bool                # a new verdict was made in this tick
     decisions: list[dict]

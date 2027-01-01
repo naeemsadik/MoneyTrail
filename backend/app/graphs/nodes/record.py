@@ -1,4 +1,4 @@
-"""Last node of a tick: write down what we now know, what we decided, and why. One transaction."""
+"""Writing down what we know, what we decided, and why: `explain` before we act, `record` at the end."""
 from langgraph.runtime import Runtime
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -6,7 +6,7 @@ from psycopg.types.json import Jsonb
 from app.core.ids import bank_of
 from app.core.rules import documents_of
 from app.graphs.context import Context
-from app.graphs.nodes.closing import secured
+from app.graphs.nodes.closing import secured, summarise
 from app.graphs.nodes.state import Tick
 from app.store import db
 from app.store.records import step
@@ -16,12 +16,40 @@ VERDICTS = {"theft": "We think this was a theft", "unsure": "We are not sure yet
             "unclear": "It is not clear where the money came from"}
 
 
-async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
-    run, case, amounts = runtime.context.run, state["case"], dict(state["closing"])
-    texts, old = amounts.pop("texts", None), case["summary"]
-    decided = {f"{d['account_id']}:{d['freeze_id'] or ''}":
+def _decided(state: Tick) -> dict[str, str]:
+    return {f"{d['account_id']}:{d['freeze_id'] or ''}":
                f"{d['row']}|{(d['rule'] or {}).get('doc_id')}|{d['freeze_id']}" for d in state["decisions"]}
-    summary = {**old, "amounts": amounts, "decided": decided}
+
+
+async def explain(state: Tick, runtime: Runtime[Context]) -> Tick:
+    """The trace, the verdict and the decisions. They come before the actions that follow from them."""
+    run, case = runtime.context.run, state["case"]
+    refs = [t["ref"] for t in state["disputed"]]
+    async with db.tx() as conn:
+        # If we died right after this and the node runs again, its steps are already there.
+        first = await conn.execute(
+            "UPDATE cases SET summary = summary || jsonb_build_object('explained', %s::int) WHERE case_uid = %s"
+            " AND coalesce((summary->>'explained')::int, -1) <> %s", (state["tick_no"], case["case_uid"], state["tick_no"]))
+        if not first.rowcount:
+            return Tick()
+        for note in state["notes"]:
+            await step(conn, run.uid, case["case_uid"], run.now(), note["type"], note["title"],
+                       result=note.get("result"), reason=note.get("reason"))
+        if refs and not case["disputed"]:
+            await step(conn, run.uid, case["case_uid"], run.now(), "TRANSFER_FOUND", "The disputed payment is clear",
+                       result=", ".join(refs), reason=f"Found by {state['how_found']}.", evidence=refs)
+        await _trace_step(conn, run, case, state, summarise(state))
+        if state["assessed"]:
+            await _verdict_step(conn, run, case, state)
+        await _decision_steps(conn, run, case, state, case["summary"].get("decided") or {}, _decided(state))
+    return Tick()
+
+
+async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
+    """What the next tick and the portal need to know. One transaction."""
+    run, case, amounts = runtime.context.run, state["case"], dict(state["closing"])
+    texts = amounts.pop("texts", None)
+    summary = {"amounts": amounts, "decided": _decided(state), "claims_hash": state.get("claims_hash")}
     if texts:
         summary["closing_texts"] = texts
     refs = [t["ref"] for t in state["disputed"]]
@@ -29,18 +57,8 @@ async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
     all_signals = [s | {"account_id": a} for a, group in state["signals"].items() for s in group]
 
     async with db.tx() as conn:
-        for note in state["notes"]:
-            await step(conn, run.uid, case["case_uid"], run.now(), note["type"], note["title"],
-                       result=note.get("result"), reason=note.get("reason"))
-        if refs and not case["disputed"]:
-            await step(conn, run.uid, case["case_uid"], run.now(), "TRANSFER_FOUND", "The disputed payment is clear",
-                       result=", ".join(refs), reason=f"Found by {state['how_found']}.", evidence=refs)
-        await _trace_step(conn, run, case, state, amounts)
-        if state["assessed"]:
-            await _verdict_step(conn, run, case, state)
-        await _decision_steps(conn, run, case, state, old.get("decided") or {}, decided)
         await conn.execute(
-            "UPDATE cases SET disputed = %s, verdict = %s, signals = %s, trace = %s, facts_hash = %s, summary = %s,"
+            "UPDATE cases SET disputed = %s, verdict = %s, signals = %s, trace = %s, facts_hash = %s, summary = summary || %s,"
             " status = CASE WHEN status = 'CLOSED' THEN status ELSE %s END,"
             " tick_thread = NULL, failures = 0 WHERE case_uid = %s",
             (refs or case["disputed"], Jsonb(state["verdict"]), Jsonb(all_signals), Jsonb(state.get("trace")),
@@ -77,6 +95,14 @@ async def _trace_step(conn: AsyncConnection, run, case: dict, state: Tick, amoun
                detail={"edges": new})
 
 
+def _view(verdict: dict | None) -> tuple | None:
+    """What matters in a verdict: the label, and what we think of each account."""
+    if not verdict:
+        return None
+    return (verdict.get("case_verdict") or verdict.get("money_is"),
+            tuple(sorted((a["account_id"], a["involvement"]) for a in verdict.get("accounts", []))))
+
+
 async def _verdict_step(conn: AsyncConnection, run, case: dict, state: Tick) -> None:
     """The model's own words go into `private`: they may name people, so only the caller's bank reads them."""
     verdict = state["verdict"]
@@ -85,7 +111,9 @@ async def _verdict_step(conn: AsyncConnection, run, case: dict, state: Tick) -> 
     used = verdict.get("officer_corrections_used") or []
     offered = {c["id"] for c in state["corrections"]}
     used = [n for n in used if n in offered]
-    await step(conn, run.uid, case["case_uid"], run.now(), "VERDICT", VERDICTS[label], result=label, evidence=evidence,
+    same = _view(case["verdict"]) == _view(verdict)
+    title = "We looked again, and our view is the same" if same else VERDICTS[label]
+    await step(conn, run.uid, case["case_uid"], run.now(), "VERDICT", title, result=label, evidence=evidence,
                unknowns=verdict["unknowns"],
                detail={"private": {k: verdict.get(k) for k in (
                    "reasons", "accounts", "contradictions", "strongest_case_for_innocence",

@@ -74,7 +74,7 @@ async def caller_update(run: Run, event: dict) -> None:
             await conn.execute(
                 "UPDATE outbox SET result = %s WHERE case_uid = %s AND type = 'ASK_CALLER' AND target = 'ONE_TIME_CODE'",
                 (Jsonb({"status": "AVAILABLE", "code_hashes": event.get("code_hashes", [])}), case_uid))
-        await step(conn, run.uid, case_uid, parse(event["at"]), "CALLER_UPDATE", f"The caller sent: {event['info']}",
+        await step(conn, run.uid, case_uid, parse(event["at"]), "CALLER_UPDATE", f"The caller sent: {event['info'].lower().replace('_', ' ')}",
                    evidence=[event["evidence_id"]] + [f["id"] for f in event.get("attachments") or []],
                    detail={"private": {"text": event["text"]}})
         await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s", (case_uid,))
@@ -92,7 +92,8 @@ async def transfer_seen(run: Run, event: dict) -> None:
             way = "left" if moved["dir"] == "OUT" else "arrived at"
             await step(conn, run.uid, case["case_uid"], parse(moved["at"]), "TRANSFER_SEEN",
                        f"{moved['amount']:,} Tk {way} {account}", account=account, evidence=[moved["ref"]],
-                       result=f"{moved['dir']} {moved['other_bank']}")
+                       result="in cash" if moved["other_bank"] == "CASH"
+                       else f"{'to' if moved['dir'] == 'OUT' else 'from'} {moved['other_bank']}")
             await conn.execute("UPDATE cases SET dirty = true WHERE case_uid = %s", (case["case_uid"],))
         await _done(conn, run, event)
 

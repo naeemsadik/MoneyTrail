@@ -24,6 +24,8 @@ from app.store import db
 from app.store.records import step
 
 LIVE = ("STARTING", "ACTIVE", "UNDER_REVIEW")
+WANTS = {Kind.THEFT: "reports lost money", Kind.UNFREEZE: "asks for frozen money back",
+         Kind.NOT_ALLOWED: "asks about an account that is not theirs"}
 
 
 class Intake(TypedDict, total=False):
@@ -118,7 +120,7 @@ async def _place(run, e: dict, claim: dict, way: routing.Route) -> str:
         await step(
             conn, run.uid, case_uid, run.now(), "MESSAGE",
             "Another message about the same matter" if join else "A customer wrote", bank=e["bank"],
-            result=way.kind.value, reason=way.why, evidence=list(way.disputed) + [f["id"] for f in e["attachments"]],
+            result=WANTS[way.kind], reason=way.why, evidence=list(way.disputed) + [f["id"] for f in e["attachments"]],
             detail={"message_id": e["id"], "private": {"text": e["text"], "summary": claim["summary"]},
                     "warning": "The message contains text that tries to give this system orders. It was not followed."
                     if claim["orders_to_the_system"] else None})

@@ -18,7 +18,7 @@ RULES = [
     Rule(doc_id="N-TEMP", issuer="NEON", bank="NEON", purpose="freeze", situation="", effect="TEMPORARY", requires=("TRACE",), duration_minutes=25, quote="q"),
     Rule(doc_id="N-CONF", issuer="NEON", bank="NEON", purpose="confirm", situation="", effect="PERMANENT", requires=("TRACE", "STATEMENT"), quote="q")]
 DOCS = [{"id": r.doc_id, "issuer": "NEON", "title": r.doc_id, "issued": "2026-01-01", "effective": "2026-01-01", "replaces": None,
-         "format": "TEXT", "text": "q", "answers_about": "", "rules": [r.model_dump(mode="json")]} for r in RULES]
+         "format": "TEXT", "text": "q", "answers_about": "", "helps_to_judge": False, "overrides": [], "rules": [r.model_dump(mode="json")]} for r in RULES]
 
 
 class Model:
