@@ -209,23 +209,19 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
         return Tick(verdict=case["verdict"] or NO_VERDICT, facts_hash=case["facts_hash"] or "none", claims_hash=said, extra=[])
     if case["verdict"] and case["facts_hash"] and (case["facts_hash"] == fingerprint or settled):
         return Tick(verdict=case["verdict"], facts_hash=fingerprint, claims_hash=said, extra=[])
-    allowed, problem = set(facts["evidence_ids"]), ""
+    problem = ""
     for _ in range(2):
         try:
             found = await ask(About("assess", run.uid, state["case_uid"]), Assessment, ASSESS + problem, facts,
                               strong=True, seconds=25, effort="low", within=run.seconds_to_think())
         except LLMDown as down:
-            kept = case["verdict"] or NO_VERDICT | {"unknowns": [f"The model did not answer ({down})"]}
-            note = {"type": "LLM_DOWN", "title": "The assessment failed", "result": str(down),
-                    "reason": "Without a judgement nothing new is frozen. We try again shortly."}
-            return Tick(verdict=kept, facts_hash="", extra=[], notes=state["notes"] + ([] if case["summary"].get("model_down") else [note]))
-        verdict, unknown = _checked(found.model_dump(), allowed, set(state["trace"]["accounts"]))
+            return _no_judgement(state, str(down))
+        verdict, unknown = _checked(found.model_dump(), facts, set(state["trace"]["accounts"]))
         if not unknown:
             break
         problem = f"\n\nYour last answer used ids that are not in `evidence_ids`: {sorted(set(unknown))}. Use only listed ids."
     else:
-        verdict |= {"case_verdict": "unsure", "signs_of_theft": False}
-        verdict["unknowns"] = verdict["unknowns"] + ["The model named evidence that does not exist, so we do not rely on it"]
+        return _no_judgement(state, "the model named evidence that does not exist")
     extra, more = [], []
     if state["extra_rounds"] < 2 and verdict["case_verdict"] == "theft":
         more = [ref for ref in found.other_stolen_payments if ref in near_by(state["victim"]["listing"], state["disputed"])]
@@ -236,13 +232,23 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
                 extra_rounds=state["extra_rounds"] + 1)
 
 
-def _checked(verdict: dict, allowed: set[str], on_trail: set[str]) -> tuple[dict, list[str]]:
-    verdict["reasons"], unknown = fx.clean_reasons(verdict["reasons"], allowed)
+def _no_judgement(state: Tick, problem: str) -> Tick:
+    """No answer, or one we cannot rely on. An earlier verdict stays, and we ask again."""
+    case = state["case"]
+    kept = case["verdict"] or NO_VERDICT | {"unknowns": [f"There is no assessment yet ({problem})"]}
+    note = {"type": "LLM_DOWN", "title": "The assessment failed", "result": problem,
+            "reason": "Without a judgement nothing new is frozen. We try again shortly."}
+    return Tick(verdict=kept, facts_hash="", extra=[],
+                notes=state["notes"] + ([] if case["summary"].get("model_down") else [note]))
+
+
+def _checked(verdict: dict, facts: dict, on_trail: set[str]) -> tuple[dict, list[str]]:
+    verdict["reasons"], unknown = fx.clean_reasons(verdict["reasons"], facts)
     accounts = []
     for account in verdict["accounts"]:
         if account["account_id"] not in on_trail:
             continue
-        account["reasons"], more = fx.clean_reasons(account["reasons"], allowed)
+        account["reasons"], more = fx.clean_reasons(account["reasons"], facts)
         unknown += more
         accounts.append(account)
     verdict["accounts"] = accounts

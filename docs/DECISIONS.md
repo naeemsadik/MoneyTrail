@@ -47,3 +47,9 @@ Short notes on choices that were not in the plan, in the order we made them.
   that their money is frozen, only that it does not come out.
 - **An answer to a question has to quote its source**, and code looks the quote up. Otherwise the customer is told that we
   have no information about it.
+- **Nobody hears the balance or the payments of another person's account**, not even a husband or a mother. The words are
+  fixed. The owner is asked to write to their bank themselves, because there may be a real theft.
+- **Examples of good Banglish go only to those who read Banglish.** With them in every prompt, English questions got
+  Banglish answers.
+- **An answer looks at the hour, not only at the day.** A helpline that closes at 11 is closed at 11:24.
+- **An answer that rests on invented evidence counts as no answer.** It does not replace an earlier verdict.

@@ -11,7 +11,7 @@ from app.graphs.nodes.dispatch import OPEN
 from app.graphs.nodes.plain_words import MESSAGES, OTHER_ACCOUNT, RECEIVED
 from app.graphs.nodes.state import Tick
 from app.llm.client import About, LLMDown, ask
-from app.llm.prompts import CLOSE
+from app.llm.prompts import CLOSE, for_reader
 from app.llm.schemas import Closing
 from app.llm.script import WRITE_IN, one_script, wrong_letters
 from app.runtime.outbox import plan
@@ -174,18 +174,17 @@ def _why_aside(summary: dict) -> str | None:
 
 
 async def _texts(state: Tick, runtime: Runtime[Context], amounts: dict, left: float) -> dict:
-    plain = template(state, amounts)
+    plain, language = template(state, amounts), state["case"]["language"]
     seconds = left * runtime.context.run.clock.seconds_per_minute
     if seconds <= 12:
         return plain
     try:
-        found = await ask(About("close", runtime.context.run.uid, state["case_uid"]), Closing, CLOSE,
+        found = await ask(About("close", runtime.context.run.uid, state["case_uid"]), Closing, for_reader(CLOSE, language),
                           _facts(state, amounts) | {"short_version": plain["message_to_caller"]}, seconds=min(15, seconds - 6), tries=1, strong=True, effort="low")
     except LLMDown:
         return plain
     if not _told_everything(state):        # for somebody who is not the owner the words are fixed: nothing can slip out
         return plain | {"report_to_bank": found.report_to_bank}
-    language = state["case"]["language"]
     own = {a for m in state["messages"] for a in m["accounts"]}
     if wrong_letters(found.message_to_caller, language):       # there is no time to ask again
         return plain | {"report_to_bank": found.report_to_bank}

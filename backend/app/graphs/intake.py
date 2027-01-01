@@ -15,12 +15,12 @@ from app.core import routing
 from app.core.ids import CITY_OFFICE, transfers_in
 from app.core.routing import Kind
 from app.graphs.context import Context
-from app.graphs.nodes.plain_words import NOT_KNOWN
+from app.graphs.nodes.plain_words import NOT_KNOWN, NOT_YOURS
 from app.graphs.nodes.trail import transfer_record
 from app.graphs.same_theft import owners_case
-from app.library.compile import quote_is_real
+from app.library.compile import quoted_from
 from app.llm.client import About, LLMDown, ask
-from app.llm.prompts import ANSWER, PICK, UNDERSTAND
+from app.llm.prompts import ANSWER, PICK, UNDERSTAND, for_reader
 from app.llm.schemas import Pick, Reply, Understanding
 from app.llm.script import WRITE_IN, one_script, wrong_letters
 from app.runtime import results
@@ -184,8 +184,11 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
         # A question is answered only from something we can name. "Not mentioned" must never become "no".
         texts = {d["id"]: d.get("text") or f"{d['title']}\n{d['body']}" for d in data["notices"] + data.get("documents", [])}
         for last_try in (False, True):
-            reply = await ask(about, Reply, ANSWER, data)
-            sources = [s for s in reply.sources if s in accounts or (s in texts and quote_is_real(reply.quote, texts[s]))]
+            reply = await ask(about, Reply, for_reader(ANSWER, claim["language"]), data)
+            sources = [s for s in reply.sources if s in accounts]
+            sources += quoted_from(reply.quote, {s: texts[s] for s in reply.sources if s in texts})
+            if reply.wants_anothers_figures:
+                return NOT_YOURS[claim["language"]]
             good = not wrong_letters(reply.answer, claim["language"]) and (sources or not reply.answered or not question)
             if good or last_try:
                 break

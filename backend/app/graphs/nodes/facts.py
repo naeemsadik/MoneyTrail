@@ -61,9 +61,12 @@ def digest(facts: dict) -> str:
     return hashlib.sha256(json.dumps(facts, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def clean_reasons(reasons: list[dict], allowed: set[str]) -> tuple[list[dict], list[str]]:
-    """Keep only ids that were in the facts. Returns the ids that were not."""
-    unknown = [i for r in reasons for i in r["evidence_ids"] if i not in allowed]
+def clean_reasons(reasons: list[dict], facts: dict) -> tuple[list[dict], list[str]]:
+    """Keep only ids of evidence. Returns the ids that are made up: they stand nowhere in the records and documents
+    that the model saw. A document's id is not made up, but it is no evidence either."""
+    allowed = set(facts["evidence_ids"])
+    shown = json.dumps([v for k, v in facts.items() if k != "claims"], ensure_ascii=False, default=str)
+    unknown = [i for r in reasons for i in r["evidence_ids"] if i not in allowed and i not in shown]
     kept = [{**r, "evidence_ids": [i for i in r["evidence_ids"] if i in allowed]} for r in reasons]
     return [r for r in kept if r["evidence_ids"] or not unknown], unknown
 

@@ -147,8 +147,14 @@ def _plain(text: str) -> str:
 
 def quote_is_real(quote: str, text: str) -> bool:
     """Every sentence of the quote must be in the document. Sentences in between may be left out."""
-    parts = [p for p in (_plain(s) for s in re.split(r"\n|…|\.\.\.|[.।?!](?=\s)", quote)) if len(p) >= 8]
-    return bool(parts) and all(p in _plain(text) for p in parts)
+    return bool(quoted_from(quote, {"it": text}))
+
+
+def quoted_from(quote: str, texts: dict[str, str]) -> list[str]:
+    """The texts that the quote was taken from. Empty if one of its sentences stands in none of them."""
+    parts = {p for p in (_plain(s) for s in re.split(r"\n|…|\.\.\.|[.।?!](?=\s)", quote)) if len(p) >= 8}
+    holds = {name: {p for p in parts if p in _plain(text)} for name, text in texts.items()}
+    return [name for name, found in holds.items() if found] if parts and parts == set().union(*holds.values()) else []
 
 
 TEMPORARY = re.compile(r"temporar|অস্থায়ী|সাময়িক", re.IGNORECASE)

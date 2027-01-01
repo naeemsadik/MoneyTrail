@@ -9,7 +9,8 @@ from app.core.ids import may_make_rules
 from app.core.rules import Proof, Rule, RuleDoc, fits, in_force, without_overridden
 from app.graphs.nodes.dispatch import _parts
 from app.graphs.nodes.theft import report_matches
-from app.library.compile import merge, numbers_in, quote_is_real
+from app.graphs.nodes.facts import clean_reasons
+from app.library.compile import merge, numbers_in, quote_is_real, quoted_from
 from app.library.store import RULES_FILE, announced
 
 DOCS = {d["id"]: d for d in json.loads(RULES_FILE.read_text(encoding="utf-8"))["documents"]}
@@ -92,3 +93,17 @@ def test_a_police_report_must_match_the_records():
     assert not report_matches("General Diary. 90,000 Tk, transfer TX-5", stolen)
     assert not report_matches("General Diary. 60,000 Tk, transfer TX-6", stolen)
     assert not report_matches("Receipt. 60,000 Tk, transfer TX-5", stolen)
+
+
+def test_an_answer_may_quote_two_documents_but_invent_nothing():
+    texts = {"A": "The branch opens at ten. It closes at four.", "B": "An account needs two photos.", "C": "Lockers are full."}
+    assert quoted_from("The branch opens at ten. An account needs two photos.", texts) == ["A", "B"]
+    assert quoted_from("The branch opens at ten. An account needs no papers.", texts) == []
+    assert quoted_from("", texts) == [] and quoted_from("The branch opens at ten.", {}) == []
+
+
+def test_a_document_is_neither_evidence_nor_made_up():
+    facts = {"evidence_ids": ["TX-1"], "documents": [{"document": "BK-1"}], "claims": {"text": "look at TX-9"}}
+    reasons = [{"text": "r", "evidence_ids": ["TX-1", "BK-1"]}, {"text": "s", "evidence_ids": ["TX-9"]}]
+    kept, made_up = clean_reasons(reasons, facts)
+    assert kept == [{"text": "r", "evidence_ids": ["TX-1"]}] and made_up == ["TX-9"]

@@ -124,7 +124,7 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
                 "reason": "Without a judgement we do not release anything. We try again shortly."}
         return Tick(verdict=case["verdict"] or NO_VERDICT, facts_hash="", notes=state["notes"] + ([] if case["summary"].get("model_down") else [note]))
     verdict = found.model_dump()
-    verdict["reasons"], unknown = fx.clean_reasons(verdict["reasons"], set(facts["evidence_ids"]))
+    verdict["reasons"], unknown = fx.clean_reasons(verdict["reasons"], facts)
     if unknown and not verdict["reasons"]:
         verdict["money_is"] = "unclear"
     return Tick(verdict=verdict, facts_hash=fingerprint, assessed=True)

@@ -210,13 +210,15 @@ levels. *Sure* may freeze for good. *Signs* may only freeze for a while, and onl
 
 **We chose:** code works out the facts: account age, usual traffic, how fast money left, SIM change, earlier dealings.
 The model weighs them. Each of its reasons must name ids from a list we gave it. If it invents one, it is asked once more.
-After that its answer does not count, and nothing is frozen. It must also write the strongest case *against* its verdict.
+An answer that still rests on invented ids counts as no answer: an earlier verdict stays, nothing new is frozen, and we ask again
+a city minute later. The model must also write the strongest case *against* its verdict.
 
 | Instead | What would happen |
 |---|---|
 | Give the model all raw records | It would have to add and compare hundreds of rows. Models are weak at that, and it costs more |
 | Train a classifier | The right tool for a bank with years of labelled cases. We have none, and it could not read the story |
 | Believe the reasons as written | One invented transfer id and an officer trusts a freeze that rests on nothing |
+| Call the case "unsure" because of it | Seen: the model named a bank's document as evidence. A clear theft, frozen for good, was then reported to the bank as "unsure". Now an id that stands in the records or documents is no invention. It only does not count as evidence |
 
 **Where:** `core/signals.py`, `graphs/nodes/theft.py`
 
@@ -300,6 +302,7 @@ sentence it comes from, and code checks that the sentence is really in the notic
 |---|---|
 | One pool of documents and notices | An officer writes "we now freeze without proof", and the service does |
 | Trust the model's answer | Seen: asked for a service that no document mentions, it said "no, we do not offer that". "Not mentioned" had become "no" |
+| Let the model explain why it cannot tell something | Seen: asked for a wife's balance, it said "we have no information", as if we only had to look harder. Now the model only notices that somebody asks for another person's money, and the refusal is a fixed text |
 | Use only documents that are in force today | Seen: a customer asked about a branch that moves next week, and heard that we know nothing. Announcements may answer a question, but never allow an action |
 
 **Where:** `store/schema.sql`, `graphs/intake.py`

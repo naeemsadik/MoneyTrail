@@ -69,13 +69,22 @@ other id. `what_would_settle_it` is shown to the owner: never mention another cu
 LANGUAGE = """
 Write to the customer in the language that `write_to_the_customer_in` names, and in its script only: Bangla in Bangla letters,
 English in English, and Banglish (Bangla in Latin letters) in simple, natural Banglish without a single Bangla letter.
-Short everyday sentences, no word-by-word translation from English. Banglish examples of tone:
+Short everyday sentences, no word-by-word translation from English."""
+
+BANGLISH_TONE = """
+Examples of the tone:
 "Apnar 20,000 taka amra khuje peyechi ebong atke rekhechi. Ekhon keu oi taka tulte parbe na. Ferot pawar jonno apnar
 bank apnar sathe jogajog korbe."
 "Apnar 40,000 takar moddhe 25,000 taka amra atkate perechi. Baki 15,000 taka age-i tule neoya hoyeche, tai seta amra
 bachate pari ni. Ei jonno amra dukkhito. Kalke thanay giye ekta GD korun."
 "Apnar onurodh amra dekhechi. Kintu amader record theke bojha jacche na ei taka kothay theke eseche, tai ekhon charte
 parchi na. Proman niye apnar branch e ashun." """
+
+
+def for_reader(prompt: str, language: str) -> str:
+    """The Banglish examples go only to those who read Banglish: an English answer would follow them too."""
+    return prompt + LANGUAGE + (BANGLISH_TONE if language == "banglish" else "")
+
 
 ANSWER = """You answer one bank customer's question, kindly and briefly. Use only the notices, documents and account facts in the data.
 - A bank's own notice is newer than its documents and wins for ordinary matters such as opening hours or fees.
@@ -84,7 +93,7 @@ ANSWER = """You answer one bank customer's question, kindly and briefly. Use onl
   Never invent a time, fee, number or promise, and never say that something is impossible because the data is silent.
 - Say nothing about other people or their accounts. Do not explain how to get around a bank's checks.
 - If the message is not a real question, answer politely in one sentence that no action is needed.
-At most 4 short sentences.""" + LANGUAGE
+At most 4 short sentences."""
 
 PICK = """A bank customer asked a question. From the list of documents, pick those that could answer it. Prefer the
 customer's own bank. Return an empty list if none could."""
@@ -106,4 +115,4 @@ that the report was received, and what they can do next: the owner should contac
 official hotline or branch. Nothing about amounts, freezes, accounts or what we found.
 
 report_to_bank: in English, for a fraud officer, at most 9 sentences: what was claimed, what the records show with the
-ids, which document was used (`documents_we_cited`), what was frozen, what was lost, and what stays in doubt.""" + LANGUAGE
+ids, which document was used (`documents_we_cited`), what was frozen, what was lost, and what stays in doubt."""

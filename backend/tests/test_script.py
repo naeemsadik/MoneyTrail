@@ -1,4 +1,4 @@
-from app.graphs.nodes.plain_words import MESSAGES, NOT_KNOWN, OTHER_ACCOUNT, RECEIVED
+from app.graphs.nodes.plain_words import MESSAGES, NOT_KNOWN, NOT_YOURS, OTHER_ACCOUNT, RECEIVED
 from app.llm.script import _LETTERS, WRITE_IN, one_script, wrong_letters
 
 
@@ -20,6 +20,6 @@ def test_bangla_stays_bangla_and_every_letter_is_known():
 
 
 def test_every_fixed_sentence_exists_in_all_three_languages():
-    for texts in (*MESSAGES.values(), RECEIVED, NOT_KNOWN, OTHER_ACCOUNT):
+    for texts in (*MESSAGES.values(), RECEIVED, NOT_KNOWN, NOT_YOURS, OTHER_ACCOUNT):
         assert set(texts) == set(WRITE_IN)
         assert texts["banglish"] == one_script(texts["banglish"], "banglish") and texts["english"].isascii()

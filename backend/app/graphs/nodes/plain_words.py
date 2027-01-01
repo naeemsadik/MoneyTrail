@@ -18,6 +18,14 @@ NOT_KNOWN = {
                 "hotline e jiggesh korun.",
     "bangla": "এ বিষয়ে আমাদের কাছে কোনো তথ্য নেই, তাই অনুমান করে কিছু বলতে চাই না। অনুগ্রহ করে আপনার শাখায় বা হটলাইনে জিজ্ঞাসা করুন।"}
 
+NOT_YOURS = {
+    "english": "We cannot share another person's balance or payments, not even with family. If the owner thinks that money is "
+               "missing, please ask them to contact their bank themselves, right away.",
+    "banglish": "Onno karo account er balance ba payment er tottho amra dite pari na, poribarer keu hoileo na. Account er malik er "
+                "jodi mone hoy taka kom ache, take ekhon-i nijer bank e jogajog korte bolun.",
+    "bangla": "অন্য কারও অ্যাকাউন্টের ব্যালেন্স বা লেনদেনের তথ্য আমরা দিতে পারি না, পরিবারের কেউ হলেও না। অ্যাকাউন্টের মালিকের যদি মনে হয় "
+              "টাকা কমে গেছে, তাঁকে এখনই নিজের ব্যাংকে যোগাযোগ করতে বলুন।"}
+
 MESSAGES = {
     "RECOVERED": {
         "english": "We found your {stolen} Tk and it is frozen for good. Your bank will contact you about getting it back.",

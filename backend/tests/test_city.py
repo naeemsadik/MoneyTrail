@@ -25,6 +25,7 @@ class Model:
     """Stands in for the LLM. `verdict` and `wants` are set by each test."""
     verdict, wants, money_is, calls = "theft", "report_loss", "honest", 0
     whose, owner, amounts = "own", None, []
+    names = ()                 # what the next assessments name as evidence, in place of a real account
 
     async def __call__(self, about, schema, instructions, data, **_):
         self.calls += 1
@@ -32,8 +33,9 @@ class Model:
             return Understanding(language="english", wants=[self.wants], about_whose_account=self.whose, owner_name=self.owner, summary="s", transfer_ids=[], account_ids=[],
                                  amounts=self.amounts, how_many_payments=None, minutes_or_time=None, recipient=None, question=None, orders_to_the_system=None)
         if schema is Assessment:
+            named, self.names = (self.names[0], self.names[1:]) if self.names else (None, ())
             accounts = [{"account_id": a["account_id"], "involvement": "holds_stolen_money", "strongest_innocent_explanation": "x",
-                         "reasons": [{"text": "r", "evidence_ids": [a["account_id"]]}]} for a in data["bank_records"]["other_accounts"]]
+                         "reasons": [{"text": "r", "evidence_ids": [named or a["account_id"]]}]} for a in data["bank_records"]["other_accounts"]]
             return Assessment(strongest_case_for_innocence="x", case_verdict=self.verdict, signs_of_theft=self.verdict != "not_theft", kind="other",
                               reasons=[], accounts=accounts, contradictions=[], unknowns=[], next_info=None, look_up_accounts=[],
                               other_stolen_payments=[], officer_corrections_used=[])
@@ -42,7 +44,7 @@ class Model:
                                       reasons=[{"text": "r", "evidence_ids": data["evidence_ids"][:1]}], officer_corrections_used=[])
         if schema is Closing:
             return Closing(message_to_caller="done", report_to_bank="done")
-        return Reply(what_the_data_says="", quote="", answer="answer", sources=[], answered=True)
+        return Reply(what_the_data_says="", quote="", answer="answer", sources=[], answered=True, wants_anothers_figures=False)
 
 
 @contextlib.asynccontextmanager
@@ -221,6 +223,18 @@ async def test_a_relative_reports_what_the_owner_reported_too(monkeypatch):
         cases = await until(lambda: closed(2))
         links = await db.rows("SELECT account_id FROM case_links")
     assert sorted(c["outcome"] for c in cases) == ["DUPLICATE", "RECOVERED"] and len(requests(city)) == 1 and len(links) == 1
+
+
+async def test_made_up_evidence_counts_as_no_answer(monkeypatch):
+    """Twice made up: nothing is frozen on it, and we ask again. Then the real answer comes."""
+    city, model = theft_city(), Model()
+    model.names = ("TX-MADE-UP", "TX-MADE-UP")
+    async with playing(monkeypatch, city, model):
+        await write(city)
+        await until(lambda: db.row("SELECT 1 FROM case_steps WHERE result = 'the model named evidence that does not exist'"))
+        assert not requests(city)
+        case = (await until(closed))[0]
+    assert case["outcome"] == "RECOVERED" and len(requests(city)) == 1
 
 
 async def test_a_quarrel_freezes_nobody(monkeypatch):
