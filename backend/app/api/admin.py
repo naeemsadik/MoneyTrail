@@ -5,7 +5,7 @@ The admin runs the service and is not a bank. So there are no customer names, me
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.auth import admin
-from app.store import db
+from app.store import db, private_check
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(admin)])
 
@@ -47,6 +47,12 @@ async def change_officer(user_id: int, action: str) -> dict:
     if not done:
         raise HTTPException(404, "No such officer or action.")
     return {"id": user_id, "action": action}
+
+
+@router.get("/private-data")
+async def private_data() -> dict:
+    """Searches our log, the database and the saved graph states for private data. Only counts come back."""
+    return await private_check.search()
 
 
 @router.get("/overview")

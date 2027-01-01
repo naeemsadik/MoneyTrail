@@ -42,6 +42,14 @@ class Viewer:
     def texts(self, items: list | None) -> list[str]:
         return [self.text(i) for i in items or []]
 
+    def whole(self, value):
+        """Every text inside a value, however deep: the ids under a reason name other banks' accounts too."""
+        if isinstance(value, dict):
+            return {k: self.whole(x) for k, x in value.items()}
+        if isinstance(value, list):
+            return [self.whole(x) for x in value]
+        return self.text(value) if isinstance(value, str) else value
+
 
 async def viewer_for(bank: str, run_uid: str) -> Viewer:
     """Collect the names of everybody in this run who is not this bank's customer."""
@@ -57,7 +65,9 @@ CASE_COLUMNS = ("SELECT c.*, r.run_id, r.connection, r.status AS run_status, r.s
                 " (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls l WHERE l.case_uid = c.case_uid) AS cost_usd,"
                 " (SELECT count(*) FROM llm_calls l WHERE l.case_uid = c.case_uid AND l.cost_usd IS NULL) AS cost_missing,"
                 " (SELECT min(lapses_at) FROM freezes f WHERE f.run_uid = c.run_uid AND f.case_uid = c.case_uid"
-                "   AND f.status IN ('ACTIVE', 'STARTING') AND f.kind = 'TEMPORARY') AS next_lapse"
+                "   AND f.status IN ('ACTIVE', 'STARTING') AND f.kind = 'TEMPORARY') AS next_lapse,"
+                " (SELECT count(DISTINCT CASE WHEN l.case_a = c.case_uid THEN l.case_b ELSE l.case_a END) FROM case_links l"
+                "   WHERE c.case_uid IN (l.case_a, l.case_b)) AS linked"
                 " FROM cases c JOIN runs r USING (run_uid) JOIN case_banks b USING (case_uid) WHERE b.bank = %s")
 
 
@@ -100,7 +110,7 @@ def _item(case: dict, v: Viewer, now) -> dict:
         "outcome": case["outcome"], "opened_at": case["opened_at"] and iso(case["opened_at"]),
         "closed_at": case["closed_at"] and iso(case["closed_at"]), "customer_bank": case["bank"],
         "is_own_customer": case["bank"] == v.bank, "amounts": case["summary"].get("amounts"), "sentence": _sentence(case, v),
-        "cost_usd": float(case["cost_usd"]), "cost_missing": case["cost_missing"] > 0,
+        "cost_usd": float(case["cost_usd"]), "cost_missing": case["cost_missing"] > 0, "linked": case["linked"],
         "next_lapse": case["next_lapse"] and iso(case["next_lapse"]), **_flags(case, now)}
 
 
@@ -156,11 +166,11 @@ def _step(s: dict, v: Viewer, own_customer: bool) -> dict:
              "title": v.text(s["title"]), "result": v.text(s["result"]), "mine": mine, "reason": None, "documents": [], "evidence": [],
              "unknowns": [], "rule": None, "rejected": [], "missing": [], "certainty": None, "warning": None}
     if s["type"] == "VERDICT":
-        shown |= {"signals": {a: items for a, items in (detail.get("signals") or {}).items() if v.owns(a)},
+        shown |= {"signals": {a: v.whole(items) for a, items in (detail.get("signals") or {}).items() if v.owns(a)},
                   "corrections_used": detail.get("corrections_used") if own_customer else [],
                   "accounts": [
                       {"account_id": a["account_id"], "involvement": a["involvement"],
-                       "reasons": [{**r, "text": v.text(r["text"])} for r in a["reasons"]],
+                       "reasons": v.whole(a["reasons"]),
                        "innocent": v.text(a["strongest_innocent_explanation"])}
                       for a in private.get("accounts") or [] if v.owns(a["account_id"])]}
     if not mine:
@@ -171,7 +181,7 @@ def _step(s: dict, v: Viewer, own_customer: bool) -> dict:
     if own_customer and private:
         shown["private"] = {
             "text": v.text(private.get("text")), "kind": private.get("kind"),
-            "reasons": [{**r, "text": v.text(r["text"])} for r in private.get("reasons") or []],
+            "reasons": v.whole(private.get("reasons") or []),
             "contradictions": v.texts(private.get("contradictions")),
             "other_side": v.text(private.get("strongest_case_for_innocence") or private.get("strongest_case_against_release"))}
     return shown

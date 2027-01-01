@@ -5,7 +5,7 @@ export type Amounts = { stolen: number; frozen: number; temporary: number; lost:
 export type CaseItem = {
   case_uid: string; city_case_id: string | null; run_id: string; connection: string; run_status: string; kind: 'THEFT' | 'UNFREEZE'
   status: 'OPEN' | 'SECURED' | 'CLOSED'; outcome: string | null; opened_at: string | null; closed_at: string | null
-  customer_bank: string; is_own_customer: boolean; amounts: Amounts | null; sentence: string; cost_usd: number; cost_missing: boolean
+  customer_bank: string; is_own_customer: boolean; amounts: Amounts | null; sentence: string; cost_usd: number; cost_missing: boolean; linked: number
   next_lapse: string | null; verdict: string | null; urgent: boolean; unsure: boolean
 }
 

@@ -76,18 +76,36 @@ export function PageTitle({ title, children }: { title: string; children?: React
   )
 }
 
-export function Button({ children, kind = 'plain', ...rest }: { kind?: 'plain' | 'main' | 'danger' } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+type Look = 'plain' | 'main' | 'danger' | 'small'
+
+/** How a button looks. Links that act like a button use it too. */
+export const buttonStyle = (kind: Look = 'plain') => {
   const look = {
-    plain: 'border border-line bg-white hover:bg-paper', main: 'bg-brand text-white shadow-xs hover:bg-brand/90',
-    danger: 'border border-lost/30 bg-white text-lost hover:bg-lost/5',
+    plain: 'border border-line bg-white hover:border-soft/40 hover:bg-paper', main: 'bg-brand text-white shadow-xs hover:bg-brand/90',
+    danger: 'border border-lost/30 bg-white text-lost hover:bg-lost/5', small: 'border border-line bg-white text-soft hover:border-soft/40 hover:text-ink',
   }[kind]
-  return <button {...rest} className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${look}`}>{children}</button>
+  return `press inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap disabled:opacity-50 ${kind === 'small' ? 'px-2 py-1 text-xs' : 'px-3.5 py-2 text-sm'} ${look}`
+}
+
+export function Button({ children, kind, ...rest }: { kind?: Look } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button {...rest} className={buttonStyle(kind)}>{children}</button>
+}
+
+/** One choice out of a few. It switches at once: people use it all day. */
+export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: [T, ReactNode][]; value: T; onChange: (value: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-lg bg-ink/6 p-0.5">
+      {options.map(([key, name]) => (
+        <button key={key} type="button" onClick={() => onChange(key)} aria-pressed={value === key}
+          className={`rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap ${value === key ? 'bg-white text-ink shadow-sm' : 'text-soft hover:text-ink'}`}>{name}</button>))}
+    </div>
+  )
 }
 
 export const inputStyle = 'w-full rounded-md border border-line bg-white px-3 py-2 text-sm transition-colors placeholder:text-soft/70 hover:border-soft/50'
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="block space-y-1 text-sm font-medium">{label}{children}</label>
+  return <label className="block text-sm font-medium"><span className="mb-1.5 block">{label}</span>{children}</label>
 }
 
 export const th = 'bg-paper/70 px-4 py-2.5 text-left text-xs font-semibold text-soft'

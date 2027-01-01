@@ -17,11 +17,34 @@ class Safe extends Component<{ fallback: ReactNode; children: ReactNode }, { bro
   render() { return this.state.broken ? this.props.fallback : this.props.children }
 }
 
-function BankList({ banks, connected }: { banks: Bank[]; connected: string[] }) {
+// Each computer remembers its own choice. In the light view the 3D code is not even downloaded.
+const VIEW = 'golden-hour-view'
+function useLight() {
+  const [light, setLight] = useState(() => { try { return localStorage.getItem(VIEW) === 'light' } catch { return false } })
+  const change = (next: boolean) => {
+    setLight(next)
+    try { localStorage.setItem(VIEW, next ? 'light' : '3d') } catch { /* private window: remembered until the page closes */ }
+  }
+  return [light, change] as const
+}
+
+type LightProps = { banks: Bank[]; connected: string[]; concerns: Concern[]; events: CityEvent[]; failed?: boolean }
+
+/** The same facts as the 3D city, as plain cards: no drawing and no movement. */
+function LightView({ banks, connected, concerns, events, failed }: LightProps) {
   return (
-    <div className="absolute inset-0 overflow-y-auto p-5 pt-16 text-sm">
-      <p className="mb-3 text-white/70">This computer cannot show the 3D city. Everything else on this page works.</p>
-      <ul className="grid gap-2 sm:grid-cols-2">{banks.map((b) => <li key={b.bank} className="rounded-md bg-white/8 px-3 py-2"><b className="font-semibold">{b.name}</b><br /><span className="text-white/70">{connected.includes(b.bank) ? 'Connected' : 'Not connected'}, {b.cases} cases</span></li>)}</ul>
+    <div className="absolute inset-0 overflow-y-auto px-4 pt-24 pb-4 text-sm">
+      {failed && <p className="mb-3 text-white/70">This computer cannot show the 3D city, so this is the light view.</p>}
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{banks.map((b) => {
+        const open = concerns.filter((c) => c.bank === b.bank).length, on = connected.includes(b.bank)
+        const last = events.findLast((e) => e.bank === b.bank || e.from === b.bank || e.to === b.bank)
+        return (
+          <li key={b.bank} className={`rounded-lg border px-4 py-3 ${open ? 'border-[#f0736a]/60' : 'border-white/12'} ${on ? 'bg-white/10' : 'bg-white/4'}`}>
+            <div className="flex items-baseline justify-between gap-2"><b className="font-semibold">{b.name}</b><span className={`text-xs ${on ? 'text-[#9fe0e3]' : 'text-white/60'}`}>{on ? 'Connected' : 'Not connected'}</span></div>
+            <p className="mt-1 text-white/70">{b.cases} cases{open > 0 && <span className="text-[#ffb3ac]"> · {open} to note</span>}</p>
+            <p className="mt-2 flex items-baseline gap-2 text-xs text-white/80">{last ? <><span className={`size-2 shrink-0 rounded-full ${DOTS[last.tone]}`} /><span className="min-w-0 break-words"><b className="font-semibold text-white">{last.word}</b> {last.text}, {clock(last.at)}</span></> : 'Nothing has happened here yet.'}</p>
+          </li>)
+      })}</ul>
     </div>
   )
 }
@@ -62,6 +85,7 @@ function Latest({ events }: { events: CityEvent[] }) {
 
 export function CityView({ data, error, full = false }: { data: Overview | null; error?: ApiError | null; full?: boolean }) {
   const { data: found } = usePoll<{ banks: Bank[] }>('/admin/banks')
+  const [light, setLight] = useLight()
   const [now, setNow] = useState<CityEvent | null>(null)
   const show = useCallback((event: CityEvent) => setNow(event), [])
   const events = useMemo(() => (data ? toEvents(data.activity) : null), [data])
@@ -73,18 +97,19 @@ export function CityView({ data, error, full = false }: { data: Overview | null;
     const timer = setTimeout(() => setNow(null), 7000)
     return () => clearTimeout(timer)
   }, [now])
-  const list = <BankList banks={banks} connected={connected} />
+  const cards = { banks, connected, concerns, events: events ?? [] }
+  const list = <LightView {...cards} failed />
   return (
     <div className={`grid overflow-hidden bg-ink text-white [color-scheme:dark] ${full ? 'min-h-dvh lg:h-dvh lg:grid-cols-[minmax(0,1fr)_360px]' : 'rounded-lg lg:h-[540px] lg:grid-cols-[minmax(0,1fr)_320px]'}`}>
       <div className={`relative min-h-[420px] min-w-0 ${full ? 'h-[62dvh] lg:h-auto' : ''}`}>
-        <Safe fallback={list}><Suspense fallback={null}><BankCity banks={banks} connected={connected} concerns={concerns} events={events} onShow={show} fallback={list} /></Suspense></Safe>
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start justify-between gap-3 p-4">
+        {light ? <LightView {...cards} /> : <Safe fallback={list}><Suspense fallback={null}><BankCity banks={banks} connected={connected} concerns={concerns} events={events} onShow={show} fallback={list} /></Suspense></Safe>}
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start justify-between gap-3 p-4${light ? ' bg-ink' : ''}`}>
           <div>
             <p className="font-semibold">{full ? 'Golden Hour live' : 'Live city'}</p>
             <p className="text-sm text-white/70">{!data ? 'Loading' : !running.length ? 'No run is going on' : running.map((r) => `${r.run_id}: city time ${clock(r.city_now)}, ${r.closed} of ${r.cases} cases closed, AI cost ${dollars(r.cost_usd)}`).join(' · ')}</p>
             {error && <p role="alert" className="mt-1 text-sm text-[#ffb3ac]">Not updating. {error.message}</p>}
           </div>
-          <div className="pointer-events-auto flex gap-2">{full ? (
+          <div className="pointer-events-auto flex gap-2"><button className={quiet} onClick={() => { setLight(!light); setNow(null) }} title={light ? undefined : 'Easier on a slow or busy computer'}>{light ? '3D view' : 'Light view'}</button>{full ? (
             <><button className={quiet} onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => null)}>Full screen</button><Link to="/" className={quiet}>Back to admin</Link></>
           ) : <Link to="/live" className={quiet}>Open office display</Link>}</div>
         </div>

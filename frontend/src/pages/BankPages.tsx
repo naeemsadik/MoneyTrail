@@ -3,8 +3,8 @@ import { DocumentText } from '../components/DocumentText'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, usePoll, type ApiError } from '../api'
-import type { Freeze } from '../types'
-import { Badge, Button, Card, Empty, Field, Loading, PageTitle, Problem, clock, day, dollars, inputStyle, taka, td, th, type Tone } from '../ui'
+import type { CaseItem, Freeze } from '../types'
+import { Badge, Button, Card, Empty, Field, Loading, PageTitle, Problem, StatusBadge, buttonStyle, clock, day, dollars, inputStyle, taka, td, th, type Tone } from '../ui'
 
 const LIVE = ['ACTIVE', 'STARTING', 'UNDER_REVIEW']
 
@@ -148,24 +148,44 @@ export function Documents() {
   )
 }
 
-type Correction = { id: number; case_uid: string; case_kind: string; text: string; author: string; created_at: string; city_case_id: string | null; run_id: string; used_in: string[] }
+type Correction = { id: number; case_uid: string; case_kind: string; text: string; author: string; created_at: string; city_case_id: string | null; run_id: string; used_in: { case_uid: string; name: string }[] }
 
 export function Corrections() {
   const { data, error } = usePoll<{ corrections: Correction[] }>('/bank/corrections', 5000)
+  const { data: all } = usePoll<{ cases: CaseItem[] }>('/bank/cases', 5000)
+  const [words, setWords] = useState('')
+  const finished = (all?.cases ?? []).filter((c) => c.status === 'CLOSED' && c.is_own_customer && `${c.city_case_id} ${c.run_id} ${c.sentence}`.toLowerCase().includes(words.trim().toLowerCase()))
+  const corrected = new Set(data?.corrections.map((c) => c.case_uid))
   return (
     <>
       <PageTitle title="Officer corrections"><p className="text-sm text-soft">Later, similar cases at your bank take these into account. They make us more careful, and can never cause a freeze.</p></PageTitle>
       <Problem error={error} />
-      <Card>
-        {!data ? <Loading /> : !data.corrections.length ? <Empty>No corrections yet. Open a case and choose “Mark as wrong” at a decision.</Empty> : (
-          <ul className="divide-y divide-line text-sm">{data.corrections.map((c) => (
-            <li key={c.id} className="px-4 py-3"><p><b className="font-semibold">#{c.id}</b> {c.text}</p>
-              <p className="mt-1 text-xs text-soft">{c.author}, {day(c.created_at)}, about <Link className="text-brand hover:underline" to={`/cases/${encodeURIComponent(c.case_uid)}`}>{c.run_id} {c.city_case_id}</Link> ({c.case_kind.replaceAll('_', ' ')})</p>
-              <p className="mt-1">{c.used_in.length ? <>Used in {c.used_in.map((u, i) => <Link key={u} className="mr-2 text-brand hover:underline" to={`/cases/${encodeURIComponent(u)}`}>case {i + 1}</Link>)}</> : <span className="text-soft">Not used yet</span>}</p>
-            </li>))}
-          </ul>
-        )}
-      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Card title="Finished cases you can correct" side={!!finished.length && <span className="text-xs text-soft">{finished.length > 12 ? `newest 12 of ${finished.length}` : finished.length}</span>}>
+          <div className="border-b border-line p-3"><input type="search" aria-label="Find a finished case" placeholder="Case, run or amount" value={words} onChange={(e) => setWords(e.target.value)} className={inputStyle} /></div>
+          {!all ? <Loading /> : !finished.length ? <Empty>{words ? 'No finished case fits.' : 'No case of your customers is finished yet.'}</Empty> : (
+            <ul className="divide-y divide-line text-sm">{finished.slice(0, 12).map((c) => (
+              <li key={c.case_uid} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5"><b className="font-semibold">{c.city_case_id ?? 'Case'}</b><StatusBadge status={c.status} outcome={c.outcome} />{corrected.has(c.case_uid) && <Badge tone="gold">Corrected</Badge>}<span className="text-xs text-soft">{c.run_id}, {clock(c.opened_at)}</span></p>
+                  <p className="mt-0.5 text-soft">{c.sentence}</p>
+                </div>
+                <Link to={`/cases/${encodeURIComponent(c.case_uid)}?correct`} className={buttonStyle()}>Correct</Link>
+              </li>))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Corrections by your bank" side={!!data?.corrections.length && <span className="text-xs text-soft">{data.corrections.length}</span>}>
+          {!data ? <Loading /> : !data.corrections.length ? <Empty>None yet. Choose a finished case, or “Mark as wrong” at any verdict or decision in a case.</Empty> : (
+            <ul className="divide-y divide-line text-sm">{data.corrections.map((c) => (
+              <li key={c.id} className="px-4 py-3"><p><b className="font-semibold">#{c.id}</b> {c.text}</p>
+                <p className="mt-1 text-xs text-soft">{c.author}, {day(c.created_at)}, about <Link className="text-brand hover:underline" to={`/cases/${encodeURIComponent(c.case_uid)}`}>{c.run_id} {c.city_case_id}</Link> ({c.case_kind.replaceAll('_', ' ')})</p>
+                <p className="mt-1">{c.used_in.length ? <span className="flex flex-wrap gap-x-3"><span>Used in {c.used_in.length} later {c.used_in.length === 1 ? 'case' : 'cases'}:</span>{c.used_in.slice(0, 6).map((u) => <Link key={u.case_uid} className="whitespace-nowrap text-brand hover:underline" to={`/cases/${encodeURIComponent(u.case_uid)}`}>{u.name}</Link>)}{c.used_in.length > 6 && <span className="text-soft">and {c.used_in.length - 6} more</span>}</span> : <span className="text-soft">Not used yet</span>}</p>
+              </li>))}
+            </ul>
+          )}
+        </Card>
+      </div>
     </>
   )
 }

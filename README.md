@@ -123,10 +123,10 @@ with plain texts made by code.
 
 | Task | Where | How to check |
 |---|---|---|
-| No private data in logs | `app/privacy.py`, `scripts/check_private_logs.sh` | After a run, `bash scripts/check_private_logs.sh` searches all container logs, the database and the saved graph states for phone numbers, one-time codes, bank tokens, and our own keys and passwords. It first proves that it can find each of them, and then should find 0 |
-| Linked cases | Case page, "Linked cases" | Play a problem in which two thefts reach one account, or its owner asks for the money back. Both cases name each other |
+| No private data in logs | Admin panel, page "Private logs"; `app/privacy.py`, `app/store/private_check.py`, `scripts/check_private_logs.sh` | After a run, sign in as admin and open "Private logs". It searches the service's own log, every table and the saved graph states, and shows only counts. On the server, `bash scripts/check_private_logs.sh` also covers the logs of the web server and the database: it searches all container logs, the database and the saved graph states for phone numbers, one-time codes, bank tokens, and our own keys and passwords. It first proves that it can find each of them, and then should find 0 |
+| Linked cases | Case list, filter "Linked"; case page, card "Linked cases" | Play a problem in which two thefts reach one account, or its owner asks for the money back. Both cases name each other |
 | Money map | Case page | Open any theft case. Accounts are grouped by bank, with amounts, times and what was frozen |
-| Officer corrections | "Mark as wrong" on a step, page "Corrections" | Mark a verdict as wrong and say why. The next similar case at that bank lists the correction it used |
+| Officer corrections | Page "Corrections", card "Correct this case" on the case page, "Mark as wrong" on a verdict or decision | Open "Corrections", choose a finished case, press "Correct" and say why. The next similar case at that bank lists the correction it used |
 
 ## Built with
 

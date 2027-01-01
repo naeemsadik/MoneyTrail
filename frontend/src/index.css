@@ -10,7 +10,8 @@
   --color-gold: #b97809;
   --color-safe: #17784c;
   --color-lost: #b3322e;
-  --color-hidden: #72808c;
+  --color-hidden: #5f6d79;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 body { background: var(--color-paper); color: var(--color-ink); font-variant-numeric: tabular-nums; }
@@ -18,3 +19,14 @@ button { cursor: pointer; }
 tbody tr { transition: background-color 120ms; }
 tbody tr:hover { background: color-mix(in srgb, var(--color-paper) 70%, transparent); }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+
+/* The only two movements in the portal. A button answers the press; a form or a detail that someone opened comes in
+   quickly. Data never moves by itself, and there is no movement at all for people who asked for less of it. */
+.press { transition: transform 140ms var(--ease-out), background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.press:active:not(:disabled) { transform: scale(0.97); }
+.reveal { transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+@starting-style { .reveal { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) { transform: none; }
+  @starting-style { .reveal { opacity: 0; transform: none; } }
+}

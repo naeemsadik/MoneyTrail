@@ -9,7 +9,8 @@ import pytest
 from app.core.rules import Rule
 from app.llm.schemas import Assessment, Closing, Reply, Understanding, UnfreezeAssessment
 from app.runtime import inbox, outbox
-from app.store import bank_view, db
+from app.privacy import KEPT_LOG
+from app.store import bank_view, db, private_check
 from tests.fake_city import START, FakeCity
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -315,6 +316,27 @@ async def test_each_bank_sees_only_its_side(monkeypatch):
     assert neon["customer"] is None and neon["messages"] == [] and neon["evidence"] == [] and neon["message_to_caller"] is None
     assert "Test Person" not in str(neon) and "BC-1'" not in str(neon) and "NB-1" in str(neon)
     assert bcb["customer"]["name"] == "Test Person" and "NB-1'" not in str(bcb) and "Owner Of NB-1" not in str(bcb)
+
+
+async def test_ids_under_a_reason_are_masked_too():
+    shown = bank_view.Viewer("BCB", None).whole([{"text": "Money went to NB-4471.", "evidence_ids": ["NB-4471", "BC-2207", "TX-1"]}])
+    assert shown == [{"text": "Money went to NB-••71.", "evidence_ids": ["NB-••71", "BC-2207", "TX-1"]}]
+
+
+async def test_the_search_for_private_data_finds_what_is_there(monkeypatch):
+    city = theft_city()
+    async with playing(monkeypatch, city, Model()):
+        await write(city)
+        await until(closed)
+    found = await private_check.search()
+    assert found["clean"] and sum(p["lines"] for p in found["places"]) > 20
+    await db.run("UPDATE messages SET text = 'call ০১৭১২-৩৪৫৬৭৮'")
+    KEPT_LOG.append('sent {"code": "482913"}')
+    try:
+        log, tables, _ = (found := await private_check.search())["places"]
+        assert not found["clean"] and log["codes"] == 1 and tables["phones"] >= 1 and tables["found_in"] == ["messages"]
+    finally:
+        KEPT_LOG.clear()
 
 
 async def test_no_phone_is_ever_stored(monkeypatch):

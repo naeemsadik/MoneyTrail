@@ -1,8 +1,8 @@
 // The timeline of a case: what was done, how it ended, and behind each decision its reasons.
 import { useState } from 'react'
-import { api, type ApiError } from '../api'
 import type { CaseDetail, Reason, Signal, Step } from '../types'
-import { Badge, Button, clock, inputStyle, type Tone } from '../ui'
+import { Badge, Button, Card, Choice, Empty, clock, type Tone } from '../ui'
+import { CorrectionForm } from './Correct'
 
 const NAMES: Record<string, [string, Tone]> = {
   MESSAGE: ['Message', 'brand'], CALLER_UPDATE: ['Message', 'brand'], TRACE: ['Trace', 'plain'], TRANSFER_FOUND: ['Trace', 'plain'], TRANSFER_SEEN: ['Money moved', 'gold'],
@@ -54,7 +54,7 @@ function SignalList({ account, signals }: { account: string; signals: Signal[] }
 function Details({ step }: { step: Step }) {
   const p = step.private
   return (
-    <div className="mt-2 space-y-3 rounded-md border border-line bg-paper/60 p-3 text-sm">
+    <div className="reveal mt-2 space-y-3 rounded-md border border-line bg-paper/60 p-3 text-sm">
       {step.warning && <p className="font-medium text-lost">{step.warning}</p>}
       {p?.text && <Part name="In the customer’s words"><p className="whitespace-pre-wrap">{p.text}</p></Part>}
       {!!p?.reasons.length && <Part name="Why"><Reasons items={p.reasons} /></Part>}
@@ -84,24 +84,8 @@ function Details({ step }: { step: Step }) {
 
 function MarkWrong({ caseUid, step, done }: { caseUid: string; step: Step; done: () => void }) {
   const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
-  const [problem, setProblem] = useState('')
-  async function send(event: React.FormEvent) {
-    event.preventDefault()
-    try {
-      await api(`/bank/cases/${encodeURIComponent(caseUid)}/corrections`, 'POST', { step_id: step.id, text })
-      setOpen(false); setText(''); setProblem(''); done()
-    } catch (error) { setProblem((error as ApiError).message) }
-  }
-  if (!open) return <button onClick={() => setOpen(true)} className="text-xs font-medium text-soft underline underline-offset-2 hover:text-ink">Mark as wrong</button>
-  return (
-    <form onSubmit={send} className="mt-2 space-y-2">
-      <textarea required minLength={5} autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={2} className={inputStyle}
-        placeholder="What was wrong, and what should happen in cases like this?" />
-      {problem && <p className="text-sm text-lost">{problem}</p>}
-      <div className="flex gap-2"><Button kind="main">Save correction</Button><Button type="button" onClick={() => setOpen(false)}>Cancel</Button></div>
-    </form>
-  )
+  if (!open) return <div className="mt-1.5"><Button kind="small" onClick={() => setOpen(true)}>Mark as wrong</Button></div>
+  return <div className="mt-2 rounded-md border border-line bg-paper/60 p-3"><CorrectionForm caseUid={caseUid} steps={[step]} close={() => setOpen(false)} saved={() => { setOpen(false); done() }} /></div>
 }
 
 const hasDetails = (s: Step) =>
@@ -109,23 +93,27 @@ const hasDetails = (s: Step) =>
 
 export function Timeline({ found, reload }: { found: CaseDetail; reload: () => void }) {
   const [open, setOpen] = useState<Set<number>>(new Set())
+  const [view, setView] = useState<'all' | 'decisions'>('all')
+  const steps = view === 'all' ? found.steps : found.steps.filter((s) => s.type === 'VERDICT' || s.type === 'DECISION')
   const toggle = (id: number) => setOpen((old) => { const next = new Set(old); next.has(id) ? next.delete(id) : next.add(id); return next })
   return (
+    <Card title="What happened, step by step" side={<Choice label="Which steps" value={view} onChange={setView} options={[['all', 'All steps'], ['decisions', 'Verdicts and decisions']]} />}>
+    {!steps.length && <Empty>Nothing yet.</Empty>}
     <ol className="divide-y divide-line">
       {found.steps.some((s) => !s.mine && s.bank) && <li className="px-4 py-2 text-xs text-soft">Steps marked “at” another bank are shown without their reasons. Only that bank sees them.</li>}
-      {found.steps.map((step) => {
+      {steps.map((step) => {
         const [name, tone] = NAMES[step.type] ?? [step.type, 'plain' as Tone]
         const details = hasDetails(step), isOpen = open.has(step.id)
         const corrections = found.corrections.filter((c) => c.step_id === step.id)
         return (
-          <li key={step.id} className="grid grid-cols-[3rem_6.5rem_1fr] gap-x-3 px-4 py-2.5 text-sm">
+          <li key={step.id} className="grid grid-cols-[3rem_6.5rem_minmax(0,1fr)] gap-x-3 px-4 py-2.5 text-sm">
             <time className="pt-px text-soft">{clock(step.at)}</time>
             <span><Badge tone={step.result?.startsWith('refused') ? 'lost' : tone}>{name}</Badge></span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="font-medium">{step.title}{step.result && <span className="font-normal text-soft"> · {step.result}</span>}
                   {!step.mine && step.bank && <span className="font-normal text-soft"> · at {step.bank}</span>}</p>
-                {details && <button onClick={() => toggle(step.id)} aria-expanded={isOpen} className="text-xs font-semibold text-brand hover:underline">{isOpen ? 'Hide reasons' : 'Show reasons'}</button>}
+                {details && <button onClick={() => toggle(step.id)} aria-expanded={isOpen} className="press -my-1 rounded px-2 py-1 text-xs font-semibold text-brand hover:bg-brand/8">{isOpen ? 'Hide reasons' : 'Show reasons'}</button>}
               </div>
               {step.reason && <p className="text-soft">{step.reason}</p>}
               {step.corrections_used?.map((n) => <p key={n} className="mt-1 text-brand">Used officer correction #{n} from an earlier, similar case.</p>)}
@@ -137,5 +125,6 @@ export function Timeline({ found, reload }: { found: CaseDetail; reload: () => v
         )
       })}
     </ol>
+    </Card>
   )
 }

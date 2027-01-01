@@ -17,6 +17,7 @@ TOKEN_OR_CODE='"(token|code)\\*": *\\*"[^"\\]{4,}'
 BANGLA='s/০/0/g;s/১/1/g;s/২/2/g;s/৩/3/g;s/৪/4/g;s/৫/5/g;s/৬/6/g;s/৭/7/g;s/৮/8/g;s/৯/9/g'
 octal=(246 247 250 251 252 253 254 255 256 257)
 for digit in "${!octal[@]}"; do BANGLA+=";s/\\\\340\\\\247\\\\${octal[$digit]}/$digit/g"; done
+BANGLA+=';s/\\[0-7][0-7][0-7]/ /g'   # the other bytes that are not text, so that they do not touch a number
 
 # Our own secrets, read from the running service. Short values are left out: they are ordinary words.
 secrets=$(docker exec "$api" sh -c '
@@ -38,8 +39,8 @@ check() {
 }
 
 # First prove that the search can find something.
-proof=$(printf '%s\n' 'call 01XXX-110234' '০১৭১২-৩৪৫৬৭৮' '\340\247\246\340\247\247712345678' '{"code": "123456"}' "key=$(head -1 <<<"$secrets")" | check proof)
-[ "$proof" = "proof: 5 lines, 3 with a phone number, 1 with a token or code, 1 with a key or password" ] || { echo "The search itself is broken"; exit 2; }
+proof=$(printf '%s\n' 'call 01XXX-110234' '০১৭১২-৩৪৫৬৭৮' '\340\247\246\340\247\247712345678' '\25301712345678' '{"code": "123456"}' "key=$(head -1 <<<"$secrets")" | check proof)
+[ "$proof" = "proof: 6 lines, 4 with a phone number, 1 with a token or code, 1 with a key or password" ] || { echo "The search itself is broken"; exit 2; }
 
 check "log of api" < <(docker logs "$api" 2>&1)
 check "log of web" < <(docker logs "$web" 2>&1)

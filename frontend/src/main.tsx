@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api } from './api'
 import './index.css'
-import { AdminActivity, AdminBanks, AdminCost, AdminFailures } from './pages/Admin'
+import { AdminActivity, AdminBanks, AdminCost, AdminFailures, AdminPrivate } from './pages/Admin'
 import { Corrections, Documents, Freezes, Messages, Notices } from './pages/BankPages'
 import { Case } from './pages/Case'
 import { Cases } from './pages/Cases'
@@ -18,6 +18,7 @@ const BANK: [string, string, React.ReactNode][] = [
 ]
 const ADMIN: [string, string, React.ReactNode][] = [
   ['/', 'Activity', <AdminActivity />], ['/live', 'Live city', <Live />], ['/banks', 'Banks', <AdminBanks />], ['/failures', 'Failures', <AdminFailures />], ['/cost', 'AI cost', <AdminCost />],
+  ['/private-logs', 'Private logs', <AdminPrivate />],
 ]
 
 function Waiting({ me }: { me: Me }) {
@@ -46,11 +47,11 @@ function App() {
   const pages = me.role === 'ADMIN' ? ADMIN : BANK
   return (
     <>
-      <header className="sticky top-0 z-20 border-b border-line bg-white">
+      <header className="top-0 z-20 border-b border-line bg-white sm:sticky">
         <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-x-6 px-5">
           <span className="flex items-center gap-2 py-3 font-semibold"><Mark />Golden Hour</span>
-          {me.access === 'OPEN' && <nav className="flex flex-wrap gap-1">{pages.map(([path, name]) => (
-            <NavLink key={path} to={path} end={path === '/'} className={({ isActive }) => `border-b-2 px-2.5 py-3 text-sm font-medium ${isActive ? 'border-brand text-ink' : 'border-transparent text-soft hover:text-ink'}`}>{name}</NavLink>))}</nav>}
+          {me.access === 'OPEN' && <nav className="flex gap-1 overflow-x-auto max-sm:order-last max-sm:w-full">{pages.map(([path, name]) => (
+            <NavLink key={path} to={path} end={path === '/'} className={({ isActive }) => `border-b-2 px-2.5 py-3 text-sm font-medium whitespace-nowrap ${isActive ? 'border-brand text-ink' : 'border-transparent text-soft hover:text-ink'}`}>{name}</NavLink>))}</nav>}
           <div className="ml-auto flex items-center gap-3 text-sm"><span>{me.bank_name ?? 'Service admin'} <span className="text-soft">{me.role === 'OFFICER' && me.name}</span></span>
             <Button onClick={() => api('/auth/logout', 'POST', {}).finally(() => setMe(null))}>Sign out</Button></div>
         </div>
