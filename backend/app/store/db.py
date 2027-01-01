@@ -10,7 +10,8 @@ from psycopg_pool import AsyncConnectionPool
 from app.config import settings
 
 pool = AsyncConnectionPool(
-    settings.database_url, min_size=2, max_size=20, open=False, kwargs={"row_factory": dict_row}
+    settings.database_url, min_size=2, max_size=20, open=False, 
+    kwargs={"row_factory": dict_row, "options": "-c timezone=Asia/Dhaka"}   # every time we show is city time
 )
 
 

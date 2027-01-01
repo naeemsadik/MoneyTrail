@@ -59,6 +59,13 @@ def certainty(case_verdict: str, signs_of_theft: bool, involvement: str) -> Cert
     return Certainty.DOUBT
 
 
+def nothing_loose(asked: bool) -> Decision:
+    """No stolen money lies here that we could still ask for."""
+    if asked:
+        return Decision(Act.WAIT, "asked: wait for the bank", "The freeze has been requested. The bank has not answered yet.")
+    return Decision(Act.WAIT, "nothing left to freeze", "The account has no free money left that we could freeze.")
+
+
 def decide(
     sure: Certainty, freeze: OwnFreeze | None, freeze_fits: list[Fit], confirm_fits: list[Fit]
 ) -> Decision:
@@ -104,9 +111,9 @@ def _without_freeze(sure: Certainty, freeze_fits: list[Fit], confirm_fits: list[
                             "The rule that is met would lock this money for good, and we are not sure.",
                             missing=_gaps(freeze_fits), rejected=("freeze: no permanent freeze on a doubt",))
     elif met:
-        lasting = [f for f in met if f.rule.effect == "PERMANENT"]
+        lasting = [f for f in met if f.rule.effect != "TEMPORARY"]
         best = (lasting or met)[0]
-        gaps = () if best.rule.effect == "PERMANENT" else _gaps(confirm_fits)
+        gaps = _gaps(confirm_fits) if best.rule.effect == "TEMPORARY" else ()
         return Decision(Act.FREEZE, "sure: freeze", "The theft is clear and the bank's rule is met.", best, gaps)
 
     if sure is Certainty.SIGNS:

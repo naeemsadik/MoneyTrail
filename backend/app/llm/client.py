@@ -54,8 +54,9 @@ def _data_block(data: Any) -> str:
 async def ask(
     about: About, schema: type[Answer], instructions: str, data: Any,
     *, strong: bool = False, seconds: float = 12, images: list[bytes] | None = None, tries: int = 2,
+    effort: str | None = None,
 ) -> Answer:
-    """Fixed text first, so the provider can cache it. The data comes last."""
+    """Fixed text first, so the provider can cache it. The data comes last. `effort`: how long it may think."""
     if not settings.openai_api_key:
         raise LLMDown("no key")
     model = settings.llm_strong if strong else settings.llm_fast
@@ -65,7 +66,7 @@ async def ask(
         for i in images or []
     ]
     messages = [SystemMessage(f"{instructions}\n\n{DATA_RULE}"), HumanMessage(content)]
-    chain = ChatOpenAI(model=model, api_key=settings.openai_api_key, timeout=seconds, max_retries=0) \
+    chain = ChatOpenAI(model=model, api_key=settings.openai_api_key, timeout=seconds, max_retries=0, reasoning_effort=effort) \
         .with_structured_output(schema, method="json_schema", include_raw=True)
 
     problem = "unknown"

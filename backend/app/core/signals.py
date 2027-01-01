@@ -11,7 +11,7 @@ from app.city.clock import DHAKA, parse
 
 QUICK = timedelta(minutes=15)       # "sent on within minutes"
 TONIGHT = timedelta(hours=12)
-RECENT_SIM_CHANGE = timedelta(days=14)
+RECENT_SIM_CHANGE = timedelta(hours=72)   # City Notice 2
 UNKNOWN = "unknown"
 
 
@@ -81,6 +81,21 @@ def _sent_on(transfers: list[dict], at: datetime) -> Signal:
                   "theft" if share >= 50 else "")
 
 
+def frozen_payment(listing: list[dict], amount: int) -> tuple[str, ...]:
+    """Which payment does an older freeze hold? One of that amount, or else the latest that add up to it."""
+    arrived = sorted((t for t in listing if t["dir"] == "IN"), key=lambda t: t["at"], reverse=True)
+    exact = [t["ref"] for t in arrived if t["amount"] == amount]
+    if exact:
+        return (exact[0],)
+    refs, total = [], 0
+    for t in arrived:
+        if total >= amount:
+            break
+        refs.append(t["ref"])
+        total += t["amount"]
+    return tuple(refs)
+
+
 def _cashed_out(transfers: list[dict], at: datetime) -> Signal:
     cash = [t for t in transfers if t["dir"] == "OUT" and t["other_bank"] == "CASH" and parse(t["at"]) >= at]
     return Signal("cashed_out_since_taka", sum(t["amount"] for t in cash), tuple(t["ref"] for t in cash),
@@ -103,10 +118,6 @@ def sim_change(account: dict, at: datetime) -> Signal:
     changed = parse(account["sim_changed"])
     recent = at - RECENT_SIM_CHANGE <= changed
     return Signal("sim_changed", account["sim_changed"], (account["account_id"],), "theft" if recent else "")
-
-
-def sim_changed_recently(account: dict, at: datetime) -> bool:
-    return sim_change(account, at).points_to == "theft"
 
 
 def dealings(victim_transfers: list[dict], other: str, stolen_refs: set[str], at: datetime) -> Signal:

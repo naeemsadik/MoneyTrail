@@ -90,12 +90,12 @@ async def _request_freeze(conn, run, row, result):
     if result["kind"] == "TEMPORARY":
         lapses_at = run.now() + minutes(row["body"].get("_minutes") or DEFAULT_TEMPORARY_MINUTES)
     await conn.execute(
-        "INSERT INTO freezes (run_uid, freeze_id, case_uid, account_id, bank, amount, kind, status, basis, lapses_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s)"
+        "INSERT INTO freezes (run_uid, freeze_id, case_uid, account_id, bank, amount, kind, status, basis, lapses_at, active_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, 'ACTIVE', %s, %s, %s)"
         " ON CONFLICT (run_uid, freeze_id) DO UPDATE SET kind = excluded.kind, status = 'ACTIVE',"
         " basis = excluded.basis, lapses_at = excluded.lapses_at, amount = excluded.amount, updated_at = now()",
         (run.uid, result["freeze_id"], row["case_uid"], row["target"], bank_of(row["target"]), row["body"]["amount"],
-         result["kind"], row["body"]["basis"], lapses_at))
+         result["kind"], row["body"]["basis"], lapses_at, run.now()))
     await _note(conn, run, row, f"{row['body']['amount']:,} Tk frozen, {result['kind'].lower()}"
                 + (", an earlier freeze was extended" if result.get("renewed") else ""),
                 documents=[row["body"]["basis"]], evidence=row["body"]["evidence"], detail={"freeze_id": result["freeze_id"]})

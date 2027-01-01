@@ -67,11 +67,11 @@ def test_amount_limits_are_inclusive():
         assert [f.rule.doc_id for f in choose([small, large], RICH, amount=amount)] == [expected]
 
 
-def test_specific_then_newer():
+def test_newer_then_narrower():
     old = rule("OLD", effective=date(2026, 1, 1))
     new = rule("NEW", effective=date(2026, 6, 1))
-    narrow = rule("NARROW", amount_max=500, effective=date(2025, 1, 1))
-    assert [f.rule.doc_id for f in choose([old, new, narrow], RICH)] == ["NARROW", "NEW", "OLD"]
+    narrow = rule("NARROW", amount_max=500, effective=date(2026, 1, 1))
+    assert [f.rule.doc_id for f in choose([old, new, narrow], RICH)] == ["NEW", "NARROW", "OLD"]
 
 
 def test_night_hours_cross_midnight():

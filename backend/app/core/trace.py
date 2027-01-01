@@ -70,8 +70,17 @@ def merge(transfers: Iterable[Transfer]) -> list[Transfer]:
     return list(best.values())
 
 
-def trace(transfers: Iterable[Transfer], disputed: Iterable[str]) -> Trace:
+@dataclass(frozen=True)
+class Frozen:
+    """Stolen money that we hold in an account. Since `since` it cannot leave."""
+    account: str
+    amount: int
+    since: datetime
+
+
+def trace(transfers: Iterable[Transfer], disputed: Iterable[str], frozen: Iterable[Frozen] = ()) -> Trace:
     """Where is the money of the disputed transfers now, and how did it get there?"""
+    frozen = list(frozen)
     records = merge(transfers)
     stolen_refs = set(disputed)
     victims = {t.source for t in records if t.ref in stolen_refs}
@@ -90,7 +99,8 @@ def trace(transfers: Iterable[Transfer], disputed: Iterable[str]) -> Trace:
             elif is_end(transfer.source) or transfer.source in victims:
                 continue  # money never comes back out of an end point as stolen money
             else:
-                moved = min(held[transfer.source], transfer.amount)
+                stuck = sum(f.amount for f in frozen if f.account == transfer.source and f.since <= transfer.at)
+                moved = min(max(0, held[transfer.source] - stuck), transfer.amount)
                 held[transfer.source] -= moved
             if moved:
                 held[transfer.target] += moved

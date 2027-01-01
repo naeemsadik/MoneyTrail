@@ -31,6 +31,7 @@ TAKES = {"WATCH_ACCOUNT": 1, "ASK_CALLER": 5, "REQUEST_FREEZE": 6, "CONFIRM_FREE
          "ESCALATE": 8, "SEND_CODE": 1, "LIST_REQUESTS": 1, "CLOSE": 0}
 # Sending these twice does no harm, so an unclear answer is settled by sending the same key again.
 HARMLESS = {"WATCH_ACCOUNT", "ASK_CALLER", "SEND_CODE", "LIST_REQUESTS", "ESCALATE"}
+OPEN = ("PLANNED", "SENDING", "SENT", "UNCERTAIN")    # on its way, or perhaps on its way
 TITLES = {"WATCH_ACCOUNT": "Watch {}", "ASK_CALLER": "Ask the caller: {}", "REQUEST_FREEZE": "Request a freeze on {}",
           "CONFIRM_FREEZE": "Confirm freeze {}", "RELEASE_FREEZE": "Release freeze {}",
           "ESCALATE": "Ask for approval on {}", "SEND_CODE": "Send a one-time code for {}",

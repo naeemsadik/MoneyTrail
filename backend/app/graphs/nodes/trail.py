@@ -5,7 +5,7 @@ from dataclasses import asdict
 from app.city.clock import parse
 from app.city.client import CityError
 from app.core.ids import bank_of
-from app.core.trace import CASH, Trace, Transfer, beyond, is_end, trace
+from app.core.trace import CASH, Frozen, Trace, Transfer, beyond, is_end, trace
 from app.graphs.context import Context
 from app.store import db
 
@@ -46,13 +46,14 @@ async def transfer_record(ctx: Context, ref: str) -> dict | None:
     return {k: told.get(k) for k in ("ref", "at", "amount", "memo", "from_account", "from_bank", "to_account", "to_bank")}
 
 
-async def walk(ctx: Context, disputed: list[dict]) -> tuple[Trace, dict[str, dict], dict[str, list[dict]]]:
+async def walk(ctx: Context, disputed: list[dict], freezes: list[dict]) -> tuple[Trace, dict[str, dict], dict[str, list[dict]]]:
     """Returns the trace, and the account and the transfers of every account the money touched."""
     refs = [t["ref"] for t in disputed]
     transfers = [from_record(t) for t in disputed]
     accounts: dict[str, dict] = {}
     listings: dict[str, list[dict]] = {}
-    found = trace(transfers, refs)
+    frozen = [Frozen(f["account_id"], f["amount"], parse(f["active_at"])) for f in freezes if f["active_at"]]
+    found = trace(transfers, refs, frozen)
     for _ in range(MAX_ROUNDS):
         new = {e.target for e in found.edges if not is_end(e.target)} - set(listings)
         if not new:
@@ -61,7 +62,7 @@ async def walk(ctx: Context, disputed: list[dict]) -> tuple[Trace, dict[str, dic
         for account_id, (account, listing) in zip(sorted(new), results):
             accounts[account_id], listings[account_id] = account, listing
             transfers += [from_listing(account_id, t) for t in listing]
-        found = trace(transfers, refs)
+        found = trace(transfers, refs, frozen)
     return found, accounts, listings
 
 

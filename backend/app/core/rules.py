@@ -32,6 +32,8 @@ class Rule(BaseModel, frozen=True):
     duration_minutes: int | None = None
     requires: tuple[str, ...] = ()         # all of these
     requires_any: tuple[str, ...] = ()     # and one of these
+    more_requests: Literal["ALLOWED", "FORBIDDEN", "NOT_SAID"] = "NOT_SAID"   # a second one for the same account and case
+    cite: str | None = None                # the document to name as the basis, if not this one
     channel_night: bool = False            # send channel: NIGHT
     hours_from: str | None = None          # HH:MM, city time; may run past midnight
     hours_to: str | None = None
@@ -40,9 +42,18 @@ class Rule(BaseModel, frozen=True):
     replaces: str | None = None
     quote: str                             # the exact sentence behind this row
 
+    @property
+    def basis(self) -> str:
+        return self.cite or self.doc_id
+
     def width(self) -> float:
         """How wide its amounts are. A narrower rule is more specific."""
         return (self.amount_max if self.amount_max is not None else float("inf")) - (self.amount_min or 0)
+
+
+def documents_of(rule: dict | None) -> list[str]:
+    """The document we name as the basis, and the one the rule stands in, where they differ."""
+    return list(dict.fromkeys([rule.get("cite") or rule["doc_id"], rule["doc_id"]])) if rule else []
 
 
 class RuleDoc(BaseModel, frozen=True):
@@ -104,6 +115,16 @@ def in_force(docs: Iterable[RuleDoc], today: date, withdrawn: Iterable[str] = ()
     return {d.doc_id for d in started} - replaced - set(withdrawn)
 
 
+def without_overridden(rules: Iterable[Rule], docs: dict[str, dict], counting: set[str]) -> list[Rule]:
+    """A circular can take the place of one section of a manual that otherwise stays in force.
+
+    Only a document of the same issuer can do that, and only once it is in force itself.
+    """
+    gone = {(o["doc_id"], o["purpose"]) for i in counting for o in docs[i].get("overrides", [])
+            if o["doc_id"] in docs and docs[o["doc_id"]]["issuer"] == docs[i]["issuer"]}
+    return [r for r in rules if (r.doc_id, r.purpose) not in gone]
+
+
 def _clock(value: str) -> time:
     hour, minute = value.split(":")
     return time(int(hour) % 24, int(minute))
@@ -134,11 +155,14 @@ def fit(rule: Rule, proof: Proof) -> Fit:
 def fits(
     rules: Iterable[Rule], counting: set[str], bank: str, purpose: Purpose, amount: int, now: datetime, proof: Proof
 ) -> list[Fit]:
-    """Every rule that could apply, best first: met, then specific, then newest."""
-    found = [
-        fit(rule, proof) for rule in rules
-        if rule.doc_id in counting and applies(rule, bank, purpose, amount, now)
-    ]
+    """Every rule that could apply, best first: met, then newest, then the narrower amounts.
+
+    City Notice 1: within one bank the later document wins. A rule for this hour of the day stands in
+    for the all-day rule with the same basis.
+    """
+    able = [r for r in rules if r.doc_id in counting and r.basis in counting and applies(r, bank, purpose, amount, now)]
+    special = {r.basis for r in able if r.hours_from}
+    found = [fit(r, proof) for r in able if r.hours_from or r.basis not in special]
     def newness(f: Fit) -> int:
         return -(f.rule.effective or date.min).toordinal()
-    return sorted(found, key=lambda f: (len(f.missing), f.rule.bank == "ALL", f.rule.width(), newness(f), f.rule.doc_id))
+    return sorted(found, key=lambda f: (len(f.missing), f.rule.bank == "ALL", newness(f), f.rule.width(), f.rule.doc_id))

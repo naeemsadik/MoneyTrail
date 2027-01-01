@@ -4,6 +4,7 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 
 from app.core.ids import bank_of
+from app.core.rules import documents_of
 from app.graphs.context import Context
 from app.graphs.nodes.closing import secured
 from app.graphs.nodes.state import Tick
@@ -18,7 +19,7 @@ VERDICTS = {"theft": "We think this was a theft", "unsure": "We are not sure yet
 async def record(state: Tick, runtime: Runtime[Context]) -> Tick:
     run, case, amounts = runtime.context.run, state["case"], dict(state["closing"])
     texts, old = amounts.pop("texts", None), case["summary"]
-    decided = {d["account_id"] + (f":{d['freeze_id']}" if case["kind"] == "UNFREEZE" else ""):
+    decided = {f"{d['account_id']}:{d['freeze_id'] or ''}":
                f"{d['row']}|{(d['rule'] or {}).get('doc_id')}|{d['freeze_id']}" for d in state["decisions"]}
     summary = {**old, "amounts": amounts, "decided": decided}
     if texts:
@@ -102,7 +103,7 @@ async def _decision_steps(conn: AsyncConnection, run, case: dict, state: Tick, o
         await step(
             conn, run.uid, case["case_uid"], run.now(), "DECISION", f"{decision['account_id']}: {decision['act'].lower()}",
             result=decision["row"], reason=decision["why"], account=decision["account_id"],
-            documents=[rule["doc_id"]] if rule else [], evidence=decision["evidence"],
+            documents=documents_of(rule), evidence=decision["evidence"],
             detail={"certainty": decision["certainty"], "amount": decision["amount"], "missing": decision["missing"],
                     "rejected": decision["rejected"],
                     "rule": {k: rule.get(k) for k in ("doc_id", "situation", "quote", "effect")} if rule else None})

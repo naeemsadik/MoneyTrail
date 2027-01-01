@@ -90,6 +90,7 @@ def blocks_release(reported: dict) -> bool:
 async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
     case, run, account_id = state["case"], runtime.context.run, state["case"]["subject_account"]
     found_signals = state["signals"][account_id]
+    library = await runtime.context.library.for_run(run)
     facts = {
         "bank_records": {
             "frozen_account": fx.account_facts(state["victim"]["account"], state["victim"]["listing"], found_signals, keep=30),
@@ -101,6 +102,7 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
                 {k: r[k] for k in ("case_verdict", "involvement", "still_there", "arrived")} for r in reported_money(state)],
         },
         "claims": fx.claims(state),
+        "what_the_banks_documents_say_about_judging": library.guidance({bank_of(account_id)}),
         "officer_corrections": fx.corrections_for(state, found_signals),
     }
     ids = {t["ref"] for t in state["victim"]["listing"][:30]} | set(state["accounts"])
@@ -132,9 +134,9 @@ async def gate(state: Tick, runtime: Runtime[Context]) -> Tick:
     library = await runtime.context.library.for_run(run)
     money_is, reported = state["verdict"]["money_is"], [r for r in reported_money(state) if blocks_release(r)]
     supported = [i for r in state["verdict"]["reasons"] for i in r["evidence_ids"]]
-    proof = proof_for(state, account_id, 0)
     decisions = []
     for freeze in state["freezes"]:
+        proof = proof_for(state, account_id, 0, sig.frozen_payment(state["victim"]["listing"], freeze["amount"]))
         act, row, why, rejected = Act.ASK, "unclear: keep and ask", "The records do not settle where this money came from.", \
             ["release: a story alone is not enough"]
         missing: tuple[str, ...] = ()
@@ -157,14 +159,16 @@ async def gate(state: Tick, runtime: Runtime[Context]) -> Tick:
         decisions.append({
             "account_id": account_id, "bank": freeze["bank"], "act": act.value, "row": row, "why": why,
             "certainty": {"honest": Certainty.INNOCENT, "stolen": Certainty.SIGNS}.get(money_is, Certainty.DOUBT).value,
-            "amount": freeze["amount"], "freeze_id": freeze["freeze_id"], "rule": None,
-            "evidence": _release_evidence(state, supported), "missing": list(missing), "rejected": rejected})
+            "amount": freeze["amount"], "freeze_id": freeze["freeze_id"],
+            "rule": release_fits[0].rule.model_dump(mode="json") if release_fits else None,
+            "evidence": _release_evidence(state, supported, release_fits), "missing": list(missing), "rejected": rejected})
     return Tick(decisions=decisions)
 
 
-def _release_evidence(state: Tick, supported: list[str]) -> list[str]:
+def _release_evidence(state: Tick, supported: list[str], release_fits: list) -> list[str]:
     """What decided it, the account check, and the owner's own statement."""
     own = {e["evidence_id"] for e in state["evidence"]}
     account_id = state["case"]["subject_account"]
     into = {t["ref"] for t in state["victim"]["listing"] if t["dir"] == "IN"}
-    return list(dict.fromkeys([i for i in supported if i in own | into] + [account_id] + sorted(own)))
+    wanted = list(release_fits[0].evidence) if release_fits else []
+    return list(dict.fromkeys(wanted + [i for i in supported if i in own | into] + [account_id] + sorted(own)))

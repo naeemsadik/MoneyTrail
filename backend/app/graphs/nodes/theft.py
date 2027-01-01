@@ -6,17 +6,19 @@ from langgraph.runtime import Runtime
 from app.city.client import CityError
 from app.city.clock import parse
 from app.core import signals as sig
-from app.core.gate import OwnFreeze, certainty, decide
-from app.core.ids import bank_of
+from app.core.gate import Act, Certainty, OwnFreeze, certainty, decide, nothing_loose
+from app.core.ids import accounts_in, bank_of, transfers_in
 from app.core.routing import describe_match
-from app.core.rules import Proof, fits
+from app.core.rules import Fit, Proof, fits
 from app.graphs.context import Context
 from app.graphs.nodes import facts as fx
 from app.graphs.nodes.state import Tick
 from app.graphs.nodes.trail import look_at, trace_to_json, transfer_record, walk
+from app.library.compile import is_police_report, numbers_in
 from app.llm.client import About, LLMDown, ask
 from app.llm.prompts import ASSESS, UNDERSTAND
 from app.llm.schemas import Assessment, Understanding
+from app.runtime.outbox import OPEN
 
 NO_VERDICT = {"case_verdict": "unsure", "signs_of_theft": False, "kind": "other", "reasons": [], "accounts": [],
               "contradictions": [], "unknowns": ["No assessment yet"], "next_info": None, "officer_corrections_used": [],
@@ -36,7 +38,8 @@ async def gather(state: Tick, runtime: Runtime[Context]) -> Tick:
     disputed = [t for t in await asyncio.gather(*(transfer_record(ctx, r) for r in refs)) if t]
     if not disputed:
         return Tick(disputed=[], how_found=how)
-    found, accounts, listings = await walk(ctx, disputed)
+    found, accounts, listings = await walk(
+        ctx, disputed, [f for f in state["freezes"] if f["case_uid"] == state["case_uid"]])
     for account_id in state.get("extra", []):
         if account_id not in accounts:
             try:
@@ -52,22 +55,32 @@ async def gather(state: Tick, runtime: Runtime[Context]) -> Tick:
 async def _find_disputed(ctx: Context, state: Tick) -> tuple[list[str], str]:
     """The caller has told us more by now. Look again for the payment they mean."""
     own = {a for m in state["messages"] for a in m["accounts"]}
+    by_owner = state["case"]["summary"].get("by_owner", True)
+    if not by_owner:           # they report for someone else, so look at the accounts they named
+        own = {a for m in state["messages"] for a in accounts_in(m["text"])} - own
     for ref in fx.refs_in_answers(state):
         record = await transfer_record(ctx, ref)
-        if record and record["from_account"] in own:
+        if record and (record["from_account"] in own or not by_owner):
             return [ref], "the id the caller sent"
     answers = [e["text"] for e in state["evidence"] if e["text"]]
-    if not answers:
-        return [], ""
+    if not answers and by_owner:
+        return [], ""          # intake has already searched with the message alone
     try:
         claim = await ask(About("understand answer", ctx.run.uid, state["case_uid"]), Understanding, UNDERSTAND,
                           {"messages": [m["text"] for m in state["messages"]], "later_answers": answers})
     except LLMDown:
         return [], ""
-    listings = await asyncio.gather(*(ctx.transfers(a) for a in sorted(own)))
+    listings = await asyncio.gather(*(_listing(ctx, a) for a in sorted(own)))
     outgoing = [t for listing in listings for t in listing if t["dir"] == "OUT"]
     found = describe_match(outgoing, claim.model_dump(), ctx.run.now())
     return list(found.refs), found.how
+
+
+async def _listing(ctx: Context, account_id: str) -> list[dict]:
+    try:
+        return await ctx.transfers(account_id)
+    except CityError:
+        return []              # the account they named does not exist
 
 
 # --- signals ----------------------------------------------------------------------------------
@@ -97,7 +110,7 @@ def signals(state: Tick) -> Tick:
 
 # --- assess ----------------------------------------------------------------------------------
 
-def build_facts(state: Tick) -> dict:
+def build_facts(state: Tick, guidance: list[dict]) -> dict:
     """Everything the verdict may rest on."""
     owners_say = [
         {"about_account": o["subject_account"], "owner_says": o["said"],
@@ -121,6 +134,7 @@ def build_facts(state: Tick) -> dict:
                                for i, a in sorted(state["accounts"].items())],
         },
         "claims": fx.claims(state) | {"owners_of_accounts_on_the_trail": owners_say},
+        "what_the_banks_documents_say_about_judging": guidance,
         "officer_corrections": fx.corrections_for(state, all_signals),
     }
     records = {t["ref"] for t in state["disputed"]} | {e["ref"] for e in state["trace"]["edges"]}
@@ -146,7 +160,9 @@ async def assess(state: Tick, runtime: Runtime[Context]) -> Tick:
     case, run = state["case"], runtime.context.run
     if not state["disputed"]:
         return Tick(verdict=case["verdict"] or NO_VERDICT, facts_hash=case["facts_hash"] or "")
-    facts = build_facts(state)
+    library = await runtime.context.library.for_run(run)
+    banks = {bank_of(a) for a in [*state["accounts"], state["victim"]["account"]["account_id"]]}
+    facts = build_facts(state, library.guidance(banks))
     fingerprint = fx.digest(what_matters(state, facts))
     if case["verdict"] and case["facts_hash"] == fingerprint:
         return Tick(verdict=case["verdict"], facts_hash=fingerprint, extra=[])
@@ -194,8 +210,10 @@ def wants_more(state: Tick) -> str:
 
 # --- gate -----------------------------------------------------------------------------------
 
-def proof_for(state: Tick, account_id: str, amount: int) -> Proof:
+def proof_for(state: Tick, account_id: str, amount: int, trace: tuple[str, ...] | None = None) -> Proof:
     """The evidence of THIS case for THIS account. Ids come from the tables, never from the model."""
+    if trace is None:
+        trace = tuple(e["ref"] for e in state["trace"]["edges"] if e["target"] == account_id)
     statements: dict[str, tuple[str, ...]] = {}
     for e in state["evidence"]:
         if e["kind"] == "STATEMENT":
@@ -205,17 +223,19 @@ def proof_for(state: Tick, account_id: str, amount: int) -> Proof:
                      and e["account_id"] == account_id and e["amount"] >= amount), None)
     return Proof(
         account_id,
-        trace=tuple(e["ref"] for e in state["trace"]["edges"] if e["target"] == account_id),
+        trace=trace,
         account_checked=account_id in state["accounts"],
         statements=statements,
         files=tuple(f["evidence_id"] for f in files),
-        police_reports=tuple(f["evidence_id"] for f in files if f["info"] == "POLICE_REPORT"),
+        police_reports=tuple(f["evidence_id"] for f in files if report_matches(f["text"] or "", state["disputed"])),
         approval=approval)
 
 
-def own_freeze(state: Tick, account_id: str) -> dict | None:
-    found = [f for f in state["freezes"] if f["account_id"] == account_id and f["case_uid"] == state["case_uid"]]
-    return found[-1] if found else None
+def report_matches(text: str, disputed: list[dict]) -> bool:
+    """A police report counts only if it names the stolen amount and our transfer, as the records have them."""
+    refs, named = {t["ref"] for t in disputed}, set(transfers_in(text))
+    amounts = {t["amount"] for t in disputed} | {sum(t["amount"] for t in disputed)}
+    return is_police_report(text) and bool(amounts & numbers_in(text)) and (not named or bool(refs & named))
 
 
 async def gate(state: Tick, runtime: Runtime[Context]) -> Tick:
@@ -226,30 +246,48 @@ async def gate(state: Tick, runtime: Runtime[Context]) -> Tick:
     library = await runtime.context.library.for_run(run)
     verdict, decisions = state["verdict"], []
     involvement = {a["account_id"]: a["involvement"] for a in verdict["accounts"]}
-    frozen_at = {f["account_id"] for f in state["freezes"] if f["case_uid"] == state["case_uid"]}
-    for account_id in sorted(set(state["trace"]["held"]) | frozen_at):
-        freeze = own_freeze(state, account_id)
-        amount = freeze["amount"] if freeze else _can_freeze(state, account_id)
-        proof = proof_for(state, account_id, amount)
+    mine = [f for f in state["freezes"] if f["case_uid"] == state["case_uid"]]
+    for account_id in sorted(set(state["trace"]["held"]) | {f["account_id"] for f in mine}):
         bank, now = bank_of(account_id), run.now()
         sure = certainty(verdict["case_verdict"], verdict["signs_of_theft"], involvement.get(account_id, "unsure"))
-        made = decide(
-            sure, OwnFreeze(freeze["freeze_id"], freeze["kind"], freeze["status"]) if freeze else None,
-            fits(library.rules, library.counting, bank, "freeze", amount, now, proof) if amount else [],
-            fits(library.rules, library.counting, bank, "confirm", amount, now, proof))
-        decisions.append({
-            "account_id": account_id, "bank": bank, "act": made.act.value, "row": made.row, "why": made.why,
-            "certainty": sure.value, "amount": amount, "freeze_id": freeze["freeze_id"] if freeze else None,
-            "rule": made.fit.rule.model_dump(mode="json") if made.fit else None,
-            "evidence": list(made.fit.evidence) if made.fit else list(proof.trace),
-            "missing": list(made.missing), "rejected": list(made.rejected)})
+        freezes = [f for f in mine if f["account_id"] == account_id]
+        # Each freeze we hold gets its own decision, and so does stolen money there that is still loose.
+        loose, asked = _loose_money(state, account_id, freezes)
+        for freeze in freezes + ([None] if loose or not freezes else []):
+            amount = freeze["amount"] if freeze else loose
+            proof = proof_for(state, account_id, amount)
+
+            def rules_for(purpose):
+                return fits(library.rules, library.counting, bank, purpose, amount, now, proof) if amount else []
+
+            held = OwnFreeze(freeze["freeze_id"], freeze["kind"], freeze["status"]) if freeze else None
+            made = decide(sure, held, rules_for("freeze"), confirm_rules(rules_for)) \
+                if amount or sure is Certainty.INNOCENT else nothing_loose(asked > 0)
+            used = made.fit or (next(iter(rules_for("release")), None) if made.act is Act.RELEASE else None)
+            decisions.append({
+                "account_id": account_id, "bank": bank, "act": made.act.value, "row": made.row, "why": made.why,
+                "certainty": sure.value, "amount": amount, "freeze_id": freeze["freeze_id"] if freeze else None,
+                "rule": used.rule.model_dump(mode="json") if used else None,
+                "evidence": list(used.evidence) if used else list(proof.trace),
+                "missing": list(made.missing), "rejected": list(made.rejected)})
     return Tick(decisions=decisions)
 
 
-def _can_freeze(state: Tick, account_id: str) -> int:
-    """Stolen money there, but never more than the account has free. Checked again under the lock."""
-    held, account = state["trace"]["held"].get(account_id, 0), state["accounts"].get(account_id, {})
-    return max(0, min(held, free_balance(account))) if "balance" in account else held
+def confirm_rules(rules_for) -> list[Fit]:
+    """Some banks never mention confirming. Then a freeze under review needs what a new lasting freeze needs."""
+    return rules_for("confirm") or [f for f in rules_for("freeze") if f.rule.effect != "TEMPORARY"]
+
+
+def _loose_money(state: Tick, account_id: str, freezes: list[dict]) -> tuple[int, int]:
+    """Stolen money there that we neither hold nor have asked for, and what we have asked for.
+    Never more than the account has free."""
+    asked = sum(a["body"]["amount"] for a in state["actions"] if a["type"] == "REQUEST_FREEZE"
+                and a["target"] == account_id and a["status"] in OPEN)
+    loose = state["trace"]["held"].get(account_id, 0) - sum(f["amount"] for f in freezes) - asked
+    account = state["accounts"].get(account_id, {})
+    if "balance" in account:
+        loose = min(loose, free_balance(account) - asked)
+    return max(0, loose), asked
 
 
 def free_balance(account: dict) -> int:

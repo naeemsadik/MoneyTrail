@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 from app.city.client import CityClient
 from app.core import rules as core
+from app.core.ids import CITY_OFFICE, may_make_rules
 from app.core.rules import Rule, RuleDoc
 from app.library.compile import compile_document, read_pdf
 from app.llm.client import About
@@ -18,6 +19,7 @@ from app.store import db
 from app.store.records import failure
 
 log = logging.getLogger("library")
+GUIDANCE_LENGTH = 4000   # characters
 RULES_FILE = Path(__file__).with_name("rules.json")
 
 
@@ -27,6 +29,12 @@ class RunLibrary:
     docs: dict[str, dict]
     rules: list[Rule]
     counting: set[str]
+
+    def guidance(self, banks: set[str]) -> list[dict]:
+        """The banks' own words on telling stolen money from honest money. Long manuals are left out."""
+        return [{"document": i, "issuer": d["issuer"], "text": d["text"]}
+                for i, d in sorted(self.rule_docs().items())
+                if (d["helps_to_judge"] or d["rules"]) and len(d["text"]) <= GUIDANCE_LENGTH and d["issuer"] in banks | {CITY_OFFICE}]
 
     def rule_docs(self) -> dict[str, dict]:
         return {i: self.docs[i] for i in self.counting}
@@ -83,7 +91,8 @@ class Library:
         listed = [RuleDoc(doc_id=d["id"], replaces=d["replaces"],
                           effective=date.fromisoformat(d["effective"][:10]) if d["effective"] else None)
                   for d in docs.values()]
-        return RunLibrary(docs, rules, core.in_force(listed, run.now().date(), withdrawn))
+        counting = {i for i in core.in_force(listed, run.now().date(), withdrawn) if may_make_rules(docs[i]["issuer"])}
+        return RunLibrary(docs, core.without_overridden(rules, docs, counting), counting)
 
     async def change_rule(self, run: Run, event: dict) -> None:
         """Withdraw at once, so the old rule is not used while the new one is being read."""
@@ -104,11 +113,10 @@ async def prepare(city: CityClient, doc: dict, run: Run | None = None) -> dict:
     if text is None:
         data = await city.download(run.run_id if run else "", doc["attachment"]["url"])
         text = (await read_pdf(data, About("read document", run_uid=uid))).text
-    answers_about, rules = await compile_document(doc, text, uid)
+    compiled = await compile_document(doc, text, uid)
     return {
         **{k: doc[k] for k in ("id", "issuer", "title", "issued", "effective", "replaces")},
-        "format": "TEXT" if doc["body"] is not None else "PDF", "text": text, "answers_about": answers_about,
-        "rules": [r.model_dump(mode="json") for r in rules],
+        "format": "TEXT" if doc["body"] is not None else "PDF", "text": text, **compiled,
     }
 
 

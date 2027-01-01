@@ -36,10 +36,11 @@ def test_a_wrong_hint_does_not_empty_the_list():
     assert describe_match([out("TX-1", "23:01", 900)], claim(amounts=[900], minutes_or_time="11:00"), NOW).refs == ("TX-1",)
 
 
-def test_only_the_owner_can_report():
-    assert route(claim(), {"BC-1"}, NAMED, NOTHING, []).kind is Kind.THEFT
-    assert route(claim(), {"SK-9"}, NAMED, NOTHING, []).kind is Kind.NOT_ALLOWED
-    assert route(claim(), {"NB-1"}, NAMED, NOTHING, []).kind is Kind.NOT_ALLOWED
+def test_anyone_can_report_but_only_the_owner_is_told():
+    assert route(claim(), {"BC-1"}, NAMED, NOTHING, []).by_owner
+    for stranger in ("SK-9", "NB-1"):
+        way = route(claim(), {stranger}, NAMED, NOTHING, [])
+        assert way.kind is Kind.THEFT and not way.by_owner
 
 
 def test_only_the_owner_can_unfreeze():

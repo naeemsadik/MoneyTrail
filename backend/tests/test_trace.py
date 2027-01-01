@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from app.core.trace import CASH, Transfer, beyond, trace
+from app.core.trace import CASH, Frozen, Transfer, beyond, trace
 
 START = datetime(2027, 1, 1, 23, 0)
 
@@ -58,3 +58,13 @@ def test_trail_ends_at_an_account_we_cannot_see():
 def test_earlier_transfers_carry_nothing():
     found = trace([t("T0", 0, "M", "S", 500), t("T1", 1, "V", "M", 100)], ["T1"])
     assert found.held == {"M": 100}
+
+
+def test_frozen_money_does_not_leave():
+    records = [t("T1", 0, "V", "A", 100), t("T2", 10, "A", CASH, 60)]
+    since = START + timedelta(minutes=5)
+    assert trace(records, ["T1"]).lost == 60
+    safe = trace(records, ["T1"], [Frozen("A", 100, since)])
+    assert safe.held == {"A": 100} and safe.lost == 0
+    part = trace(records, ["T1"], [Frozen("A", 70, since)])
+    assert part.held == {"A": 70} and part.lost == 30

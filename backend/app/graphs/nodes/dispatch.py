@@ -11,15 +11,14 @@ from psycopg import AsyncConnection
 from app.city.clock import minutes, parse
 from app.core.gate import Act, Certainty
 from app.core.ids import bank_of
-from app.core.rules import Rule, applies
+from app.core.rules import Rule, applies, documents_of
 from app.graphs.context import Context
 from app.graphs.nodes.state import Tick
 from app.graphs.nodes.theft import free_balance
-from app.runtime.outbox import TITLES, plan
+from app.runtime.outbox import OPEN, TITLES, plan
 from app.store import db
 from app.store.records import step
 
-OPEN = ("PLANNED", "SENDING", "SENT", "UNCERTAIN")
 WATCH_MINUTES, RENEW_BEFORE = 30, 3
 # Whatever a rule needs is turned into the question that can bring it.
 QUESTION_FOR = {"STATEMENT": "HOW_IT_HAPPENED", "FILE": "PAYMENT_PROOF", "POLICE_REPORT": "POLICE_REPORT"}
@@ -84,7 +83,7 @@ async def _record(conn, run, state, type, target, purpose, body, *, reason, acco
         return []
     title = TITLES[type].format(target) + (f": {amount:,} Tk" if amount else "")
     await step(conn, run.uid, state["case_uid"], run.now(), "ACTION", title, reason=reason, account=account,
-               documents=[rule["doc_id"]] if rule else [], evidence=evidence, outbox_id=row,
+               documents=documents_of(rule), evidence=evidence, outbox_id=row,
                detail={"rule": {k: rule[k] for k in ("doc_id", "situation", "quote", "effect")}} if rule else {})
     return [row]
 
@@ -92,19 +91,17 @@ async def _record(conn, run, state, type, target, purpose, body, *, reason, acco
 async def _freeze(conn: AsyncConnection, ctx: Context, state: Tick, d: dict, account: dict) -> list[int]:
     run, target, rule = ctx.run, d["account_id"], Rule(**d["rule"])
     before = tried(state, "REQUEST_FREEZE", target)
-    if is_open(state, "REQUEST_FREEZE", target) or not _may_try_again(before):
+    more = any(a["status"] in (*OPEN, "DONE") for a in before)
+    if (more and rule.more_requests == "FORBIDDEN") or not _may_try_again(before):
         return []
     # Two cases may want money from one account. Only the amount and the row are under the lock.
     await db.lock(conn, "account", run.uid, target)
-    others = await (await conn.execute(
+    open_now = await (await conn.execute(
         "SELECT coalesce(sum((body->>'amount')::bigint), 0) AS planned FROM outbox WHERE run_uid = %s AND target = %s"
-        " AND type = 'REQUEST_FREEZE' AND status = ANY(%s) AND case_uid <> %s",
-        (run.uid, target, list(OPEN), state["case_uid"]))).fetchone()
+        " AND type = 'REQUEST_FREEZE' AND status = ANY(%s)", (run.uid, target, list(OPEN)))).fetchone()
     amount = d["amount"]
     if "balance" in account:
-        amount = min(amount, free_balance(account) - int(others["planned"]))
-    if rule.per_request_limit:
-        amount = min(amount, rule.per_request_limit)
+        amount = min(amount, free_balance(account) - int(open_now["planned"]))
     if amount <= 0 or not applies(rule, d["bank"], "freeze", amount, run.now()):
         # The money moved since we looked. Forget what we knew and trace it again at once.
         ctx.lookups.forget(target)
@@ -113,13 +110,26 @@ async def _freeze(conn: AsyncConnection, ctx: Context, state: Tick, d: dict, acc
                                " ON CONFLICT (case_uid, purpose) DO UPDATE SET due_at = excluded.due_at",
                                (state["case_uid"], run.uid, run.now() + timedelta(seconds=20)))
         return []
-    body = {"type": "REQUEST_FREEZE", "account_id": target, "amount": amount, "basis": rule.doc_id,
-            "evidence": d["evidence"]} | ({"channel": "NIGHT"} if rule.channel_night else {})
-    if any(a["status"] == "REFUSED" and _same_request(a["body"], body) for a in before):
-        return []              # the bank has already said no to exactly this
-    return await _record(conn, run, state, "REQUEST_FREEZE", target, f"freeze:{len(before) + 1}",
-                         body | {"_minutes": rule.duration_minutes}, reason=d["why"], account=target, amount=amount,
-                         rule=d["rule"], evidence=d["evidence"])
+    planned: list[int] = []
+    for number, part in enumerate(_parts(amount, rule), len(before) + 1):
+        body = {"type": "REQUEST_FREEZE", "account_id": target, "amount": part, "basis": rule.basis,
+                "evidence": d["evidence"]} | ({"channel": "NIGHT"} if rule.channel_night else {})
+        if any(a["status"] == "REFUSED" and _same_request(a["body"], body) for a in before):
+            continue           # the bank has already said no to exactly this
+        planned += await _record(conn, run, state, "REQUEST_FREEZE", target, f"freeze:{number}",
+                                 body | {"_minutes": rule.duration_minutes}, reason=d["why"], account=target,
+                                 amount=part, rule=d["rule"], evidence=d["evidence"])
+    return planned
+
+
+def _parts(amount: int, rule: Rule) -> list[int]:
+    """More than one request may hold: several requests where the bank wants that, else as much as one can."""
+    limit = rule.per_request_limit
+    if not limit or amount <= limit:
+        return [amount]
+    if rule.more_requests != "ALLOWED":
+        return [limit]
+    return [limit] * (amount // limit) + ([amount % limit] if amount % limit else [])
 
 
 def _may_try_again(before: list[dict]) -> bool:
@@ -140,7 +150,8 @@ def _same_request(old: dict, new: dict) -> bool:
 
 async def _confirm(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int]:
     target, before = d["freeze_id"], tried(state, "CONFIRM_FREEZE", d["freeze_id"])
-    body = {"type": "CONFIRM_FREEZE", "freeze_id": target, "basis": d["rule"]["doc_id"], "evidence": d["evidence"]}
+    body = {"type": "CONFIRM_FREEZE", "freeze_id": target, "basis": Rule(**d["rule"]).basis,
+            "evidence": d["evidence"]}
     if is_open(state, "CONFIRM_FREEZE", target) or any(
             a["status"] == "REFUSED" and _same_request(a["body"], body) for a in before):
         return []
@@ -152,7 +163,7 @@ async def _release(conn: AsyncConnection, run, state: Tick, d: dict) -> list[int
     target, before = d["freeze_id"], tried(state, "RELEASE_FREEZE", d["freeze_id"])
     if is_open(state, "RELEASE_FREEZE", target) or len([a for a in before if a["status"] == "REFUSED"]) > 1:
         return []
-    evidence = d["evidence"] or [d["account_id"]]
+    evidence = list(dict.fromkeys(d["evidence"] + [d["account_id"]]))
     body = {"type": "RELEASE_FREEZE", "freeze_id": target, "reason": d["why"], "evidence": evidence}
     return await _record(conn, run, state, "RELEASE_FREEZE", target, f"release:{len(before) + 1}", body,
                          reason=d["why"], account=d["account_id"], evidence=evidence)

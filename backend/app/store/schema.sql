@@ -153,10 +153,12 @@ CREATE TABLE IF NOT EXISTS freezes (
     kind       text NOT NULL,                                -- TEMPORARY, PERMANENT
     status     text NOT NULL,                                -- as the city names them
     basis      text,
+    active_at  timestamptz,                                  -- city time: from here on the money cannot leave
     lapses_at  timestamptz,
     updated_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (run_uid, freeze_id)
 );
+ALTER TABLE freezes ADD COLUMN IF NOT EXISTS active_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS outbox (                          -- one row before every acting call
     id          bigserial PRIMARY KEY,

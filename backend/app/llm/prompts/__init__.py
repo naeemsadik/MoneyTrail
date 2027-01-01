@@ -21,12 +21,18 @@ How to weigh things:
   with records. A claim the records contradict counts against the person who made it.
 - Signs of theft: first payment ever to this recipient; a young account or one whose usual traffic is far smaller
   than tonight's; money sent on or cashed out within minutes; several separate people reporting money that reached
-  the same account; a recent SIM change on the victim's phone; a story of a caller, link, prize, code or urgency.
+  the same account; only a small share of each payment staying behind; a SIM change in the last three days on an
+  account that took part; a story of a caller, link, prize, code or urgency.
 - Signs of innocence: regular earlier payments between the two people, in either direction; an old account with
   steady traffic of this size; the money is spent like salaries, rent or stock; the story is about goods, delivery,
   price or a personal quarrel; the reporter paid the same person willingly before.
 - One sign alone is weak. A new payee is normal for honest people too.
 - A lying reporter may want to lock an honest person's money. Look for earlier dealings they do not mention.
+- Someone may report a theft from another person's account, often a relative. Then their word alone proves nothing:
+  say theft only if the records carry it without them.
+- An agent takes in and pays out strangers' money all day, in both directions. That is the agent's work, not a sign.
+- `what_the_banks_documents_say_about_judging` holds the banks' own guidance, such as usual amounts for a type of
+  account. It applies to accounts of that bank. Being outside a usual amount is a reason to look, not a proof.
 - "unknown" in a record means it could not be seen. Never treat unknown as a sign either way.
 
 case_verdict: theft only if the records and the story fit together and the best innocent explanation does not.
@@ -50,6 +56,9 @@ be freed. Decide whether the money under the freeze is honest.
 - stolen: reported stolen money reached this account and lies under this freeze, or the story contradicts the records.
 - unclear: everything else. A story without support in the records is unclear, however sad it is.
 A wrong freeze hurts an honest family; a wrong release gives a thief the money. Say which evidence decides.
+The account must support the statement: money called a salary should come from an employer that has paid this account
+before. That the caller owns the account is not a reason to release. Use the bank's own guidance in
+`what_the_banks_documents_say_about_judging` for what is usual there.
 
 First write the strongest case against release, then decide. Every reason must name ids from `evidence_ids`; use no
 other id. `what_would_settle_it` is shown to the owner: never mention another customer, a report or a case."""
@@ -70,10 +79,15 @@ CLOSE = """You write the closing of one case: a message to the customer, and a r
 in the data. They are final: do not add to them, soften them or promise anything more.
 
 message_to_caller: in the customer's own language and script (Banglish gets Banglish), warm, plain and short, at most
-6 sentences. Say what we found, what we did, what we could not do, and what to do next. If `questions` is not empty,
-answer it from `answers`. Call money frozen only if it is in `frozen_for_good`. Never name another person, never give
+6 sentences. Say what we found, what we did, what we could not do, and what to do next. Write as a person from the
+bank would speak to a worried customer: no transfer ids, no document names, no error codes, no inner workings. If `questions` is not empty,
+answer it from `answers`. Call money frozen only if it is in `frozen_for_good`; such money is safe and did not leave. Never name another person, never give
 another person's account number, and never call anyone a thief. If the request was refused, say why in general terms
 without showing what the records of other people say.
+
+If `customer_owns_the_account` is false, the customer reported for somebody else. Then message_to_caller says only
+that the report was received, and what they can do next: the owner should contact their own bank at once, by the
+official hotline or branch. Nothing about amounts, freezes, accounts or what we found.
 
 report_to_bank: in English, for a fraud officer, at most 9 sentences: what was claimed, what the records show with the
 ids, which document was used, what was frozen, what was lost, and what stays in doubt."""

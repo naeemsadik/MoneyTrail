@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 
 from app.city.clock import parse
 from app.core import routing
-from app.core.ids import transfers_in
+from app.core.ids import CITY_OFFICE, transfers_in
 from app.core.routing import Kind
 from app.graphs.context import Context
 from app.graphs.nodes.trail import transfer_record
@@ -104,6 +104,7 @@ async def _place(run, e: dict, claim: dict, way: routing.Route) -> str:
             case_uid = f"{run.uid}:{uuid.uuid4().hex[:8]}"
             aside = "DUPLICATE" if existing else "REJECTED" if way.kind is Kind.NOT_ALLOWED else None
             summary = {"how_found": way.why, "why": way.why, "stands_aside": aside, "question": claim["question"],
+                       "by_owner": way.by_owner,
                        "orders_to_the_system": claim["orders_to_the_system"]}
             await conn.execute(
                 "INSERT INTO cases (case_uid, run_uid, kind, bank, customer_id, subject_account, disputed, language,"
@@ -177,17 +178,13 @@ async def write_answer(ctx: Context, bank: str, claim: dict, text: str, accounts
 async def _documents_for(ctx: Context, bank: str, question: str, about: About) -> list[dict]:
     library = await ctx.library.for_run(ctx.run)
     useful = [d for d in library.rule_docs().values()
-              if d.get("answers_about") and (d["issuer"] == bank or not bank_known(d["issuer"]))]
+              if d.get("answers_about") and d["issuer"] in (bank, CITY_OFFICE)]
     listed = [{"id": d["id"], "issuer": d["issuer"], "title": d["title"], "about": d["answers_about"]} for d in useful]
     if not listed:
         return []
     picked = await ask(about, Pick, PICK, {"question": question, "customers_bank": bank, "documents": listed})
     by_id = {d["id"]: d for d in useful}
     return [{k: by_id[i][k] for k in ("id", "issuer", "title", "effective", "text")} for i in picked.document_ids[:4] if i in by_id]
-
-
-def bank_known(issuer: str) -> bool:
-    return issuer in ("BCB", "DOEL", "NEON", "OHB", "SKY")
 
 
 def build(saver):

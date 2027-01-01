@@ -87,7 +87,7 @@ def setup_logging() -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(logging.INFO)
-    for name in ("httpx", "httpcore", "openai", "langchain", "langgraph", "psycopg"):
+    for name in ("httpx", "httpx2", "httpcore", "openai", "langchain", "langgraph", "psycopg"):
         logging.getLogger(name).setLevel(logging.WARNING)
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         logging.getLogger(name).handlers[:] = []

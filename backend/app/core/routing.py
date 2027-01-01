@@ -13,7 +13,7 @@ TONIGHT = timedelta(hours=12)
 
 
 class Kind(StrEnum):
-    THEFT = "THEFT"            # the caller lost money from an account they own
+    THEFT = "THEFT"            # a report of stolen money, by the owner or by someone else
     UNFREEZE = "UNFREEZE"      # the caller's own account is frozen
     NOT_ALLOWED = "NOT_ALLOWED"  # it concerns an account that is not theirs
     ANSWER = "ANSWER"          # a question or nothing: a reply, no case
@@ -25,6 +25,7 @@ class Route:
     why: str
     disputed: tuple[str, ...] = ()
     subject_account: str | None = None
+    by_owner: bool = True      # False: the caller may be told only that the report has arrived
 
 
 @dataclass(frozen=True)
@@ -90,12 +91,14 @@ def route(claim: dict, own: set[str], named: list[dict], found: Found, frozen: l
         ours = [t["ref"] for t in named if t["from_account"] in own]
         if ours:
             return Route(Kind.THEFT, "The named transfer left an account the caller owns.", tuple(ours))
+        # City Notice 2: anyone may report a theft from someone else's account. Their word moves
+        # nothing by itself: the records decide, and the caller learns nothing about that account.
         if named:
-            return Route(Kind.NOT_ALLOWED, "The named transfer did not leave an account the caller owns.",
-                         tuple(t["ref"] for t in named))
+            return Route(Kind.THEFT, "The named transfer left an account that is not the caller's. Only the records count.",
+                         tuple(t["ref"] for t in named), by_owner=False)
+        if claim.get("about_whose_account") == "someone_else":
+            return Route(Kind.THEFT, "The caller reports a theft from somebody else's account.", by_owner=False)
         if found.refs:
             return Route(Kind.THEFT, f"Found in the caller's own account by {found.how}.", found.refs)
-        if claim.get("about_whose_account") == "someone_else":
-            return Route(Kind.NOT_ALLOWED, "The caller writes about somebody else's account.")
         return Route(Kind.THEFT, f"The payment is not clear yet: {found.how}.")
     return Route(Kind.ANSWER, "The message needs an answer, not an action.")

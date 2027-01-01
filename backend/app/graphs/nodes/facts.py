@@ -10,8 +10,14 @@ def claims(state: Tick) -> dict:
     """What people said. The order of callers is kept, so that "caller 1" stays the same person."""
     who = {c: f"caller {i + 1}" for i, c in enumerate(dict.fromkeys(m["customer_id"] for m in state["messages"]))}
     by_message = {m["message_id"]: who[m["customer_id"]] for m in state["messages"]}
+    left = {t["from_account"] for t in state["disputed"]}
+
+    def owns(message: dict) -> bool | str:
+        return bool(left & set(message["accounts"])) if left else "not known yet"
+
     return {
-        "messages": [{"from": who[m["customer_id"]], "text": m["text"]} for m in state["messages"]],
+        "messages": [{"from": who[m["customer_id"]], "owns_the_account_the_money_left": owns(m), "text": m["text"]}
+                     for m in state["messages"]],
         "answers": [
             {"id": e["evidence_id"], "from": by_message.get(e["message_id"], "caller 1"),
              "asked_for": e["info"], "kind": e["kind"].lower(),
